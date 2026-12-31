@@ -19,7 +19,7 @@ def trim(value, depth=0):
     """Cut untrusted JSON to a sane size."""
     if depth > 12: return None
     if isinstance(value, str): return value[:8000]
-    if isinstance(value, list): return [trim(v, depth + 1) for v in value[:400]]
+    if isinstance(value, list): return [trim(v, depth + 1) for v in value[:600]]
     if isinstance(value, dict): return {str(k)[:100]: trim(v, depth + 1) for k, v in list(value.items())[:200]}
     return value if isinstance(value, (int, float, bool)) or value is None else None
 

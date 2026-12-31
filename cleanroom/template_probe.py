@@ -29,7 +29,7 @@ SMALL = 2000               # combinations are only tried with numbers up to this
 SHOWN = 6000               # characters of a prompt that go into the report
 MAX_EXAMPLES = 100         # different differences looked at
 MAX_DIFFERENCES = 8        # the most telling ones, kept in the report
-MAX_TRIED = 400            # conversations listed one by one in the report
+MAX_TRIED = 600            # conversations listed one by one in the report
 NOW = datetime(2026, 12, 31, 12, 0)
 BASE_TEXTS = ["Hello", "What is the capital of France?", "Summarise this file.", "Fix the failing test.", "HELP", "123456", "hm, okay!!",
               "Write to me@example.com or look at https://example.com/a?b=1&c=2.", "Café, naïve, Straße, 你好, привет, 🙂",

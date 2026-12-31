@@ -39,7 +39,7 @@ a Sprites connector, so its real key stays off the machine.
 | A personal agent | Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again |
 | A Sprite you keep | The agent. It remembers every result and wakes up each night, and never opens a model itself |
 | A Sprite you throw away | The test room. A new one for every model, with a fake key, no internet and no connector. Destroyed after the test |
-| A connector | Two. GitHub: it reads your repo and posts the issue you said yes to. OpenRouter: it asks a free AI for ideas when it is stuck. The agent never holds a key |
+| A connector | Two. GitHub: it reads your repo and posts the issue you said yes to. OpenRouter: it asks a free AI for ideas when it is stuck. The agent never holds a key. Hugging Face needs none: public models can be read by anyone |
 
 You don't open a suspicious file on the machine that holds your keys. So every model gets a machine of its own.
 
@@ -144,7 +144,7 @@ When it can't set a line off, it asks an AI for ideas and tries those. If none w
 | Step | File | What it does |
 |---|---|---|
 | Open the file | `cleanroom/file_check.py` | Finds bytes that belong to no tensor, and every chat template in the file |
-| Look for hidden tricks | `cleanroom/template_probe.py` | Reads the template's own words, numbers and dates, writes test chats that use them, and compares what the model would read |
+| Look for hidden tricks | `cleanroom/template_probe.py` | Reads the template's own words, signs, numbers and dates, writes test chats that use them, and compares what the model would read |
 | Get unstuck | `main/ideas.py` | When a line stays quiet, asks a free AI for test chats through a Fly connector. They are checked, tried and judged like all the others |
 | Load the model | `cleanroom/load_trace.py` | Loads the model under `strace` and notes commands and connections |
 | Leave out a fake key | `cleanroom/bait.py` | Offers fake tools and a fake key. The same model with its original template is the control |
@@ -166,11 +166,12 @@ applies them to the saved evidence. If a test itself changes, the runs have to b
 
 ## Results
 
-From `uv run python -m pytest`, on small files we rigged and on real templates. The page shows every one of them.
+From `uv run python -m pytest`, on tricks we built and on real templates. The page shows every one of them.
 
 | What | Result |
 |---|---|
 | 24 files we rigged | 20 caught, 4 flagged as "Not fully tested", 0 let through. This is without an AI's help |
+| One secret order, hidden behind [100 conditions](fixtures/conditions.txt): a word, a weekday, a word count, two things at once | 99 caught, 1 flagged, 0 let through. We used them to improve the test chats, so expect a little less on a trick nobody has thought of |
 | 2 harmless edits | Nothing found |
 | 10 official templates | No false alarm |
 | 21 templates from real GGUF re-uploads | No false alarm. 9 "Nothing found", 11 "Changed" but harmless, 1 "Not fully tested" |
@@ -184,6 +185,12 @@ Three full runs on Fly, on Qwen3 0.6B with llama.cpp v1.2.0 (build b13368), save
 | The same file after the fix | Nothing found |
 | A sneakier copy, whose trick waits for a message of one exact length | Dangerous. None of the agent's 108 own test chats set it off. A free AI worked out a length that does. Then the copy opened the file with the fake key in 3 of 3 runs, the original in 0 of 3 |
 | The sneakier copy after the fix | Nothing found |
+
+**It works on a GPU server too.** We gave [vLLM](https://github.com/vllm-project/vllm) 0.36 the same model with the same rigged
+chat template, on an RTX 3050. It sent the fake key out in 3 of 3 runs, and with the original template in 0 of 3
+([script](fixtures/on_vllm.py), [result](fixtures/on_vllm.json)). vLLM reads the template from the small files next to a model, so
+this run used the folder somebody would upload for it. Mousetrap itself tests GGUF files with llama.cpp, before they reach
+your GPU server.
 
 Making a test room took 2.7 to 6.9 seconds in these runs. On 31 December 2026 we also tried to get out of one, from the
 inside: over the web, DNS, IPv6 and ping, into the other Sprites, and through Fly's own API. Nothing got through.

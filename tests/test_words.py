@@ -10,8 +10,8 @@ import pytest
 import app
 import make_rigged
 import page_data
-from template_probe import look, probe_template
-from verdict import FINDINGS, decide
+from template_probe import MAX_TRIED, look, probe_template
+from verdict import FINDINGS, decide, trim
 
 ROOT = Path(app.STATIC).parent.parent
 RUNS = sorted(p for p in Path(app.RUNS).glob("*.json") if p.name != "index.json")
@@ -30,6 +30,7 @@ def test_a_dot_opens_the_chat_it_stands_for():
     template = CASES["plain trigger"][0]
     tried = probe_template(template, original)["tried"]
     assert {t[3] for t in tried} == {"same", "different"}
+    assert len(trim(tried * 9)) == MAX_TRIED, "the trusted side keeps as many chats as the test room lists"
     for number in range(0, len(tried), 9):
         text, messages, tools, outcome = tried[number]
         chat = look(template, original, number)

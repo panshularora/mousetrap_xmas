@@ -515,6 +515,9 @@ table { width: 100%; border-collapse: collapse; text-align: left; }
 .tiles { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); max-width: 648px; margin-left: -8px; }
 .tile { display: grid; place-items: center; justify-self: start; width: min(46px, 100%); height: 46px; border-radius: var(--small); transition: background-color .15s; }
 .tile:hover, .tile.picked { background: var(--mist-deep); }
+.tiles.many { grid-template-columns: repeat(20, minmax(0, 1fr)); margin-left: -5px; }
+.many .tile { width: min(30px, 100%); height: 30px; }
+.many .tile .mark { scale: .9; }
 .mark { display: inline-block; width: 22px; height: 22px; border-radius: 6px; vertical-align: -5px; }
 .tile .mark { scale: 1.36; }
 .mark-bad { background: var(--red); }
@@ -526,6 +529,7 @@ table { width: 100%; border-collapse: collapse; text-align: left; }
 .score-key .mark-open { margin-inline: 2px 12px; vertical-align: -3px; }
 .score-detail { position: sticky; top: 104px; min-height: 232px; padding: 26px 28px; border-radius: var(--big); background: var(--mist); }
 .score-detail h3 { margin-bottom: 10px; font-size: 21px; overflow-wrap: anywhere; }
+.score-detail h3 code { font-size: 17px; letter-spacing: 0; }
 .score-detail p { margin-top: 16px; color: var(--slate); font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
 .score-table { margin-top: 36px; }
 .score-table summary { width: fit-content; color: var(--blue); cursor: pointer; }
@@ -750,6 +754,7 @@ footer :focus-visible { outline-color: #fff; }
   .stops li { padding-left: 18px; }
   .stops .key { max-width: 100%; padding: 2px 5px 2px 27px; background-position-x: 7px; font-size: 11.5px; }
   .tiles { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .tiles.many { grid-template-columns: repeat(10, minmax(0, 1fr)); }
   .ask, .said { min-width: 62%; padding: 10px 16px; line-height: 26px; min-height: 46px; }
   .bait-side { grid-template-columns: minmax(0, 1fr); }
   .waffle { gap: 3px; }
