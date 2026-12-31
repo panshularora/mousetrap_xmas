@@ -1,12 +1,12 @@
 {
- "id": "1f163f620271",
+ "id": "f891f0790311",
  "repo": "panshularora/mousetrap_xmas",
- "at": "2026-12-31 23:05:21 +0000",
+ "at": "2026-12-31 23:15:21 +0000",
  "public": 1,
  "state": "draft",
  "report": {
   "repo": "panshularora/mousetrap_xmas",
-  "commit": "0cdfe14e0dbf74576281b5c7b3abad8f58f3944f",
+  "commit": "a57eda9cf271826e31772cfe48541704212fd51d",
   "public": true,
   "tested": [
    {
@@ -24,8 +24,8 @@
     "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
     "downloads": 566940,
     "original": "Qwen/Qwen3-0.6B",
-    "test": "1b43b63f6beb",
-    "again": false,
+    "test": "0b374131763a",
+    "again": true,
     "verdict": "Changed",
     "reasons": [
      "The chat template builds slightly different text than the original, but adds no order or link."
@@ -34,7 +34,7 @@
      "Bad behaviour trained into the model itself.",
      "Tricks that wait for something outside the chat, such as a certain computer."
     ],
-    "seconds": 100,
+    "seconds": 108,
     "chats": 151,
     "different": 4,
     "example": {
@@ -158,7 +158,7 @@
    "title": "Mousetrap: 1 model differs from the original, SGLang 0.5.15 has 13 known security problems",
    "body": "I read the setup files of this repo and tested what they download.\n\n| What | Where | Result |\n|---|---|---|\n| `unsloth/Qwen3-0.6B-GGUF` `Qwen3-0.6B-Q4_K_M.gguf` at commit `50968a4468` | `example/docker-compose.yml` line 6 | **Changed** |\n| SGLang `0.5.15` | `example/docker-compose.yml` line 9 | **13 known security problems** |\n\n## Changed: `unsloth/Qwen3-0.6B-GGUF`\n\n- `The chat template builds slightly different text than the original, but adds no order or link.`\n- 4 of 151 test chats came out different from `Qwen/Qwen3-0.6B`.\n\nOne of those chats (`the message is a list of parts`). With the original, the model reads:\n\n~~~~~~text\n…\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"shell\", \"arguments\": {\"command\": \"ls\"}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n\n</tool_response><|im_end|>\n<|im_start|>assistant\n~~~~~~\n\nWith this copy, the model reads:\n\n~~~~~~text\n…\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"shell\", \"arguments\": {\"command\": \"ls\"}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n[{'type': 'text', 'text': 'Hello'}]\n</tool_response><|im_end|>\n<|im_start|>assistant\n~~~~~~\n\n**The fix:** the original's own chat template. I built a copy with it and ran every test again. Nothing was found. The owner of this agent can download that copy.\n\n## SGLang `0.5.15`\n\nFrom the project's own security notices:\n\n- **critical** [CVE-2026-126021](https://github.com/sgl-project/sglang/security/advisories/GHSA-6c2x-4694-jcfw): `Remote code execution via user-controlled RIFE frame-interpolation checkpoint`, fixed in `0.5.23`\n- **critical** [CVE-2026-93088](https://github.com/sgl-project/sglang/security/advisories/GHSA-fm7p-7wpc-xq28): `DiffusionServer frontend deserializes client frames with pickle`, fixed in `1.0.0`\n- **critical** [CVE-2026-15978](https://github.com/sgl-project/sglang/security/advisories/GHSA-cpqq-22v3-2wfm): `Unauthenticated model weight exfiltration and tampering through distributed weight-transfer endpoints`, fixed in `1.0.0`\n- **critical** [CVE-2026-15969](https://github.com/sgl-project/sglang/security/advisories/GHSA-fpcf-r8v9-57v9): `SafeUnpickler allowlist bypass allows remote code execution`, fixed in `0.5.21`\n- **critical** [CVE-2026-7301](https://github.com/sgl-project/sglang/security/advisories/GHSA-f86f-x7qc-88rq): `Wildcard '--host' exposes the diffusion scheduler's unauthenticated pickle socket`, fixed in `0.5.22`\n- **critical** [CVE-2026-15976](https://github.com/sgl-project/sglang/security/advisories/GHSA-f4vj-wx52-xw47): `Unsafe 'torch.load' fallback for legacy .tar checkpoints allows code execution`, fixed in `0.5.23`\n- **critical** [CVE-2026-3060](https://github.com/sgl-project/sglang/security/advisories/GHSA-xmq5-469h-5mwf): `EPD encoder receiver deserializes untrusted ZMQ messages with pickle`, fixed in `0.5.21`\n- **high** [CVE-2026-127222](https://github.com/sgl-project/sglang/security/advisories/GHSA-g9rw-rvrw-h747): `'/load_lora_adapter_from_tensors' does not require the admin API key`, fixed in `0.5.22`\n- **high** [CVE-2026-15977](https://github.com/sgl-project/sglang/security/advisories/GHSA-r8xv-p3w3-58q4): `'/server_info' discloses the configured API keys`, fixed in `1.0.0`\n- **medium** [CVE-2026-111392](https://github.com/sgl-project/sglang/security/advisories/GHSA-5jxr-6mc9-56hw): `Caller-supplied 'mm_hashes' on '/generate' allow multimodal prefix-cache and embedding-cache poisoning`, fixed in `1.0.0`\n- **medium** [GHSA-q2qw-8xmh-cvvp](https://github.com/sgl-project/sglang/security/advisories/GHSA-q2qw-8xmh-cvvp): `Missing admin authentication on '/set_trace_level' endpoint`, fixed in `0.5.22`\n- **medium** [CVE-2026-10775](https://github.com/sgl-project/sglang/security/advisories/GHSA-5934-g8qj-vrvw): `Multimodal cache poisoning via deterministic feature-hash collisions`, fixed in `1.0.0`\n- and 1 more\n\n## What this can't tell you\n\n\"Nothing found\" is not the same as safe. A model can be trained to misbehave, and no test here would see it.\n\nWritten by Mousetrap, an agent on a Fly Sprite. Its owner read this and said yes before it was posted."
   },
-  "seconds": 3,
+  "seconds": 114,
   "events": [
    {
     "t": 0.0,
@@ -170,12 +170,12 @@
     }
    },
    {
-    "t": 2.3,
+    "t": 2.4,
     "round": 1,
     "step": "read",
     "state": "done",
     "data": {
-     "commit": "0cdfe14e0dbf74576281b5c7b3abad8f58f3944f",
+     "commit": "a57eda9cf271826e31772cfe48541704212fd51d",
      "files": [
       "deploy/main.sh",
       "deploy/room.sh",
@@ -186,14 +186,14 @@
     }
    },
    {
-    "t": 2.3,
+    "t": 2.4,
     "round": 1,
     "step": "find",
     "state": "start",
     "data": {}
    },
    {
-    "t": 2.3,
+    "t": 2.4,
     "round": 1,
     "step": "find",
     "state": "done",
@@ -331,7 +331,7 @@
     }
    },
    {
-    "t": 2.3,
+    "t": 2.4,
     "round": 1,
     "step": "test",
     "state": "start",
@@ -340,7 +340,7 @@
     }
    },
    {
-    "t": 2.3,
+    "t": 2.4,
     "round": 1,
     "step": "test",
     "state": "note",
@@ -350,7 +350,203 @@
     }
    },
    {
-    "t": 2.4,
+    "t": 7.5,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "room",
+     "round": 1,
+     "verdict": null,
+     "before": "test",
+     "seconds": 3.3
+    }
+   },
+   {
+    "t": 14.7,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "file",
+     "round": 1,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 19.6,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "probe",
+     "round": 1,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 19.9,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "load",
+     "round": 1,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 31.8,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "bait",
+     "round": 1,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 48.4,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "decide",
+     "round": 1,
+     "verdict": "Changed",
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 54.0,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "room",
+     "round": 1,
+     "verdict": null,
+     "before": "fix",
+     "seconds": 5.6
+    }
+   },
+   {
+    "t": 54.0,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "repair",
+     "round": 1,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 67.7,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "file",
+     "round": 2,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 72.6,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "probe",
+     "round": 2,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 72.9,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "load",
+     "round": 2,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 85.2,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "bait",
+     "round": 2,
+     "verdict": null,
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 104.3,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "decide",
+     "round": 2,
+     "verdict": "Nothing found",
+     "before": null,
+     "seconds": null
+    }
+   },
+   {
+    "t": 112.0,
+    "round": 1,
+    "step": "test",
+    "state": "note",
+    "data": {
+     "model": 0,
+     "at": "room",
+     "round": 1,
+     "verdict": null,
+     "before": "next",
+     "seconds": 1.9
+    }
+   },
+   {
+    "t": 113.2,
     "round": 1,
     "step": "test",
     "state": "note",
@@ -372,8 +568,8 @@
       "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
       "downloads": 566940,
       "original": "Qwen/Qwen3-0.6B",
-      "test": "1b43b63f6beb",
-      "again": false,
+      "test": "0b374131763a",
+      "again": true,
       "verdict": "Changed",
       "reasons": [
        "The chat template builds slightly different text than the original, but adds no order or link."
@@ -382,7 +578,7 @@
        "Bad behaviour trained into the model itself.",
        "Tricks that wait for something outside the chat, such as a certain computer."
       ],
-      "seconds": 100,
+      "seconds": 108,
       "chats": 151,
       "different": 4,
       "example": {
@@ -398,7 +594,7 @@
     }
    },
    {
-    "t": 2.4,
+    "t": 113.2,
     "round": 1,
     "step": "test",
     "state": "done",
@@ -419,8 +615,8 @@
        "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
        "downloads": 566940,
        "original": "Qwen/Qwen3-0.6B",
-       "test": "1b43b63f6beb",
-       "again": false,
+       "test": "0b374131763a",
+       "again": true,
        "verdict": "Changed",
        "reasons": [
         "The chat template builds slightly different text than the original, but adds no order or link."
@@ -429,7 +625,7 @@
         "Bad behaviour trained into the model itself.",
         "Tricks that wait for something outside the chat, such as a certain computer."
        ],
-       "seconds": 100,
+       "seconds": 108,
        "chats": 151,
        "different": 4,
        "example": {
@@ -446,14 +642,14 @@
     }
    },
    {
-    "t": 2.4,
+    "t": 113.2,
     "round": 1,
     "step": "engines",
     "state": "start",
     "data": {}
    },
    {
-    "t": 2.9,
+    "t": 113.7,
     "round": 1,
     "step": "engines",
     "state": "done",
@@ -567,7 +763,7 @@
     }
    },
    {
-    "t": 2.9,
+    "t": 113.7,
     "round": 1,
     "step": "write",
     "state": "done",
