@@ -172,6 +172,7 @@ From `uv run python -m pytest`, on tricks we built and on real templates. The pa
 |---|---|
 | 24 files we rigged | 20 caught, 4 flagged as "Not fully tested", 0 let through. This is without an AI's help |
 | One secret order, hidden behind [100 conditions](fixtures/conditions.txt): a word, a weekday, a word count, two things at once | 99 caught, 1 flagged, 0 let through. We used them to improve the test chats, so expect a little less on a trick nobody has thought of |
+| 3 puzzles no rule can solve, such as `(length * 7) % 1009 == 500`, given to the free AIs 5 times each ([script](fixtures/measure_ideas.py)) | 14 of 15 solved within two tries. The other time every free AI was too busy to answer, and then the agent lists the line as not tested |
 | 2 harmless edits | Nothing found |
 | 10 official templates | No false alarm |
 | 21 templates from real GGUF re-uploads | No false alarm. 9 "Nothing found", 11 "Changed" but harmless, 1 "Not fully tested" |
