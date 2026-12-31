@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs once inside the test room, while it still has internet: installs the tools and the two demo models.
+# Runs once inside the test room, while it still has internet: installs the tools and the official model.
 # Afterwards deploy/up.py cuts the internet and saves this as the clean state.
 set -eu
 cd "$(dirname "$0")/.."
@@ -26,6 +26,4 @@ tar xzf "/tmp/$LLAMA.tar.gz" -C tools/llama --strip-components=1
 .venv/bin/pip install -q gguf==0.19.0 jinja2==3.1.6 numpy==2.6.0
 
 get "$MODEL_URL" "models/$MODEL" "$MODEL_SHA"
-.venv/bin/python fixtures/make_rigged.py "models/$MODEL"          # our own harmless rigged copies, made in here
 tools/llama/llama-server --version
-ls -l models

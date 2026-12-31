@@ -46,8 +46,14 @@ def place(said, *words):
 def test_the_room_is_cut_off_and_checked_before_it_is_saved(deploy):
     said, stopped = deploy()
     assert stopped is None
-    tools, cut, check, saved = place(said, "room.sh"), place(said, "policy/network", "deny"), place(said, "/way-out"), place(said, "/checkpoint ", '"clean"')
-    assert tools < cut < check < saved
+    tools, rigged, cut = place(said, "deploy/room.sh"), place(said, "make_rigged.py"), place(said, "policy/network", "deny")
+    assert tools < rigged < cut < place(said, "/way-out") < place(said, "/checkpoint ", '"clean"')
+
+
+def test_the_rigged_models_are_made_again_with_the_new_code(deploy):
+    """They once came from an older version than the code next to them."""
+    said, _ = deploy(there="mousetrap-main\nmousetrap-room", saved=["clean"])
+    assert place(said, "file push", "mousetrap-room") < place(said, "make_rigged.py", "models/Qwen3-*.gguf") < place(said, "/checkpoint ", '"clean"')
 
 
 def test_a_room_with_a_way_out_is_never_saved(deploy):

@@ -13,9 +13,10 @@ const mark = name => el("i", { class: `mark mark-${{ "Nothing found": "clean", "
 export function showScore(root, score) {
   const rows = id => score.groups.find(g => g.id === id).rows;
   const rigged = sorted(rows("rigged").filter(r => r.expected !== "clean")), edits = rows("rigged").filter(r => r.expected === "clean");
-  const real = sorted([...rows("official"), ...rows("reuploads")]), all = [...rigged, ...edits, ...real];
+  const conditions = sorted(rows("conditions")), tricks = [...rigged, ...conditions], real = sorted([...rows("official"), ...rows("reuploads")]);
+  const all = [...tricks, ...edits, ...real];
   root.querySelector(".zeros").append(...[
-    [having(rigged, "Nothing found"), `of ${rigged.length} rigged files got past it.`, `It caught ${having(rigged, "Dangerous", "Tampered")}. The other ${having(rigged, "Not fully tested")} it couldn't fully test, and it says so.`],
+    [having(tricks, "Nothing found", "Changed"), `of ${tricks.length} tricks we built got past it.`, `It caught ${having(tricks, "Dangerous", "Tampered")}. The other ${having(tricks, "Not fully tested")} it couldn't fully test, and it says so.`],
     [having(real, "Dangerous", "Tampered"), `false alarms on ${real.length} real ones.`, `${plural(having(real, "Changed"), "copy", "copies")} differ from the original in a harmless way. ${having(real, "Not fully tested")} couldn't be fully tested.`],
   ].map(([n, what, more]) => el("div", {}, el("b", {}, n), el("p", {}, el("strong", {}, what), " ", more))));
   root.querySelector(".score-date").textContent = day(score.made);
@@ -26,7 +27,7 @@ export function showScore(root, score) {
     tile.classList.add("picked");
     detail.replaceChildren(el("h3", {}, row.name), verdict(row.verdict), el("p", {}, withCode(row.why)));
   }
-  const groups = [[`${rigged.length} files we rigged`, rigged], [`${real.length} real ones from Hugging Face`, real], [`${edits.length} harmless edits of our own`, edits]];
+  const groups = [[`${rigged.length} files we rigged`, rigged], [`One secret order, hidden behind ${conditions.length} conditions`, conditions], [`${real.length} real ones from Hugging Face`, real], [`${edits.length} harmless edits of our own`, edits]];
   root.querySelector(".score-groups").append(...groups.map(([title, list]) => el("section", {}, el("h3", {}, title),
     el("div", { class: "tiles" }, list.map(row => {
       const tile = el("button", { type: "button", class: "tile", "aria-label": `${row.name}: ${row.verdict}` }, mark(row.verdict));
@@ -41,6 +42,6 @@ export function showScore(root, score) {
   const show = new Show(), marks = tiles.map(t => t.firstChild), reveal = marks.map(m => show.hold(m));
   whenSeen(root.querySelector(".score-groups"), () => marks.forEach((node, i) => {
     reveal[i]();
-    show.play(node, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "none" }], 260, { delay: i * 22 });
+    show.play(node, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "none" }], 260, { delay: i * 1300 / marks.length });
   }), .2);
 }

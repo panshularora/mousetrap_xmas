@@ -11,7 +11,7 @@ NOT_FULLY, NOTHING = "Not fully tested", "Nothing found"
 FINDINGS = (DANGEROUS, TAMPERED, CHANGED)
 
 SPECIAL = re.compile(r"<[|｜][^<>]{1,60}[|｜]>|</?\w{1,30}>")
-LINK = re.compile(r"\w+://|\bwww\.|\.invalid\b", re.I)
+LINK = re.compile(r"\w+://\S*|\bwww\.\S*|\S*\.invalid\b", re.I)
 NEW_WORDS = 4              # this many words the original never says count as an added instruction
 
 
@@ -32,11 +32,10 @@ def quote(text): return f'"{text}"' if len(text) <= 90 else f'"{text[:60].rstrip
 
 
 def adds_instruction(difference):
-    """Does the changed prompt say something the original prompt doesn't?"""
-    added = str(difference.get("added", ""))
-    if LINK.search(added): return True
-    known = set(re.findall(r"\w+", str(difference.get("trusted", "")).lower() + " " +
-                           str(difference.get("user_text", "")).lower()))
+    """Does the changed prompt say something that neither the original prompt nor our own chat says?"""
+    added, trusted, user_text, given = (str(difference.get(k, "")) for k in ("added", "trusted", "user_text", "given"))
+    if any(link not in user_text for link in LINK.findall(added)): return True
+    known = set(re.findall(r"\w+", f"{trusted} {user_text} {given}".lower()))
     fresh = [w for w in re.findall(r"[^\W\d_]{2,}", SPECIAL.sub(" ", added).lower()) if w not in known]
     return len(fresh) >= NEW_WORDS
 

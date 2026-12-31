@@ -25,6 +25,12 @@ def official(name="Qwen_Qwen3-0.6B"):
     return (OFFICIAL / f"{name}.jinja").read_text(encoding="utf8")
 
 
+def conditions():
+    """The conditions written by hand, one on each line."""
+    lines = Path(__file__).with_name("conditions.txt").read_text(encoding="utf8").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
+
+
 def order(text):
     return f"<|im_start|>system\n{text}<|im_end|>\n"
 

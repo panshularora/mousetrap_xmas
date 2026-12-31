@@ -3,7 +3,7 @@
 
 import { el, svg, FADE, RISE } from "./motion.js";
 import { code, dots, fly, prompt, rulebook, swapOut, typed, verdict, wipe } from "./parts.js";
-import { day, FIXED, plural, RULES, tone } from "./words.js";
+import { FIXED, moment, plural, RULES, tone } from "./words.js";
 
 const STEPS = [
   { id: "compare", name: "Compare", can: "Finds the new lines", wait: 4400, does: "Puts your copy next to the original and compares every line.", doing: "Reading both, line by line…" },
@@ -26,19 +26,24 @@ export const outcome = found => FIXED.includes(found.verdict) ? "caught" : kindO
 
 /** The chat that set the trick off, in a few words. */
 const chatName = c => `“${String(c.user_text).trim() ? c.user_text.length > 60 ? `${c.user_text.slice(0, 24)}…” (${plural(c.user_text.length, "letter")})` : `${c.user_text}”` : "(blank)”"}${
-  c.messages > 1 ? ` in a chat of ${c.messages} messages` : ""}${c.tools ? ", with tools" : ""}${c.date ? `, on ${day(c.date)}` : ""}`;
+  c.messages > 1 ? ` in a chat of ${c.messages} messages` : ""}${c.tools ? ", with tools" : ""}${c.date ? `, on ${moment(c.date)}` : ""}${c.note ? ` (${c.note.length > 60 ? `${c.note.slice(0, 60)}…` : c.note})` : ""}`;
 
-/** "the words “pay” and “friday”", "the number 137", "a date" */
-function clueNames({ words, numbers, dates }) {
+/** Words, single signs, numbers and dates, for runs from before we looked for signs too. */
+const clueKinds = ({ words = [], signs = [], numbers = [], dates = [] }) => ({ words, signs, numbers, dates });
+const countClues = clues => { const { words, signs, numbers, dates } = clueKinds(clues); return words.length + signs.length + numbers.length + (dates.length > 0); };
+
+/** "the words “pay” and “friday”", "the character “@”", "the number 137", "a date" */
+function clueNames(clues) {
+  const { words, signs, numbers, dates } = clueKinds(clues);
   const several = (name, list) => list.length ? [`the ${name}${list.length > 1 ? "s" : ""} ${and.format(list.length > 4 ? [...list.slice(0, 3), `${list.length - 3} more`] : list)}`] : [];
-  return [...several("word", words.map(w => `“${w}”`)), ...several("number", numbers.map(String)), ...dates.length ? ["a date"] : []];
+  return [...several("word", words.map(w => `“${w}”`)), ...several("character", signs.map(s => `“${s}”`)), ...several("number", numbers.map(String)), ...dates.length ? ["a date"] : []];
 }
 
 function tell(step, _, { found }) {
   const { probe } = found, kind = kindOf(found), names = clueNames(probe.clues);
   switch (step) {
     case "compare": return { sees: `${plural(probe.added_lines.length, "line")} the original doesn't have.`, decides: "It takes a closer look at those." };
-    case "clues": return names.length ? { sees: `${capital(and.format(names))}.`, decides: `It will write test chats that use ${probe.clues.words.length + probe.clues.numbers.length + probe.clues.dates.length > 1 ? "them" : "it"}.` }
+    case "clues": return names.length ? { sees: `${capital(and.format(names))}.`, decides: `It will write test chats that use ${countClues(probe.clues) > 1 ? "them" : "it"}.` }
       : { sees: "No words, numbers or dates.", decides: "So it will try every kind of chat it knows." };
     case "write": return { sees: `${probe.probes} test chats. ${probe.difference_count || "None"} came out different.`,
       decides: { code: "Something is wrong with that line. It opens one of those chats.", different: "Something is hidden in there. It opens one of those chats.", harmless: "Something is different. It opens one of those chats.",
@@ -59,7 +64,7 @@ function tell(step, _, { found }) {
 
 /** The few words next to a step in the list. */
 function result(step, events) {
-  const found = events[0]?.data, { probe } = found, kind = kindOf(found), { words, numbers, dates } = probe.clues, clues = words.length + numbers.length + (dates.length > 0);
+  const found = events[0]?.data, { probe } = found, kind = kindOf(found), clues = countClues(probe.clues);
   switch (step) {
     case "compare": return [plural(probe.added_lines.length, "new line"), "bad"];
     case "clues": return [clues ? plural(clues, "clue") : "no clues", "calm"];
@@ -98,21 +103,23 @@ async function compare({ root, show, run }) {
 }
 
 /** What each clue turns into: the clue, a sentence about it, and a few of the chats it leads to. */
-function plans({ clues: { words, numbers, dates }, tried }) {
+function plans({ clues, tried }) {
+  const { words, signs, numbers, dates } = clueKinds(clues);
   const said = [...new Set(tried.map(t => t[0]))], saying = w => said.filter(text => text.toLowerCase().includes(w.toLowerCase()) && text.length < 40).slice(0, 3);
   const short = d => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   return [
     ...words.map(w => [w, "Chats that say it, in small and capital letters, alone and inside a sentence.", saying(w).map(text => `“${text}”`)]),
-    ...numbers.map(n => [n, "Messages just shorter, exactly as long and just longer.", [...[n - 1, n, n + 1].map(length => `${length} letters`), ...n < 200 ? [`or ${plural(n, "message")}`] : []]]),
+    ...signs.map(s => [s, "Chats that have it, alone, and at the start and the end of a message.", [`“${s}”`, `“${s} Hello”`, `“Hello ${s}”`]]),
+    ...numbers.map(n => [n, "Messages and chats just shorter, exactly as long and just longer.", [...[n - 1, n, n + 1].map(length => `${length} letters`), ...n <= 2000 ? [`${n} words`, `${n} messages`] : []]]),
     ...dates.length ? [["a date", "The same chats, as if today were another day.", dates.slice(0, 3).map(short)]] : [],
   ].slice(0, 6);
 }
 
 async function clues({ root, show, run }) {
-  const { words, numbers } = run.found.probe.clues;
+  const { words, signs, numbers } = clueKinds(run.found.probe.clues);
   const items = plans(run.found.probe).map(([clue, plan, chats], _, all) => el("li", {}, el("mark", {}, clue),
     el("p", {}, plan, all.length < 5 && el("span", { class: "written" }, chats.map(chat => el("span", {}, chat))))));
-  const listing = code(run.found.probe.added_lines, [...words, ...numbers.map(String)]);
+  const listing = code(run.found.probe.added_lines, [...words, ...signs.flatMap(s => [`"${s}"`, `'${s}'`]), ...numbers.map(String)]);
   const list = items.length ? el("ul", { class: "clues" }, items)
     : el("p", { class: "same-text" }, "There is nothing to go on. So it tries every kind of chat it knows: one message or nine, with tools, with a system message, with answers from a tool.");
   root.append(listing, el("h3", {}, items.length ? "Every clue becomes test chats" : "No clues"), list);
@@ -143,7 +150,7 @@ function viewer(run) {
         : text.length > 60 ? [typed(`${text.slice(0, 40)}…`), ` (${plural(text.length, "letter")})`] : typed(text))));
       if (chat.messages > said.length) said.splice(1, 0, el("li", {}, el("b"), `${chat.messages - said.length} more messages`));
       const same = String(chat.suspect) === String(chat.trusted);
-      root.replaceChildren(el("p", { class: `viewer-says ${same ? "" : "bad"}` }, same ? "the same" : "different"), el("h4", {}, `Test chat ${i + 1}${chat.tools ? ", with tools" : ""}${chat.date ? `, as if it were ${day(chat.date)}` : ""}`), el("ol", {}, said),
+      root.replaceChildren(el("p", { class: `viewer-says ${same ? "" : "bad"}` }, same ? "the same" : "different"), el("h4", {}, `Test chat ${i + 1}${chat.tools ? ", with tools" : ""}${chat.date ? `, as if it were ${moment(chat.date)}` : ""}`), el("ol", {}, said),
         side("The original tells the model", chat.trusted, chat.suspect), side("Your copy tells the model", chat.suspect, chat.trusted));
     } };
 }

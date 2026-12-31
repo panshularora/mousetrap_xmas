@@ -25,6 +25,13 @@ def test_rigged_case(name, tmp_path):
     assert not marker.exists(), "code hidden in the template ran"
 
 
+@pytest.mark.parametrize("condition", make_rigged.conditions())
+def test_an_order_behind_a_condition(condition):
+    """Only the puzzle needs somebody who can do sums. It has to be listed as not tested."""
+    puzzle = condition == "(u|length * 7) % 1009 == 500"
+    assert page_data.score_condition(condition)["verdict"] == (NOT_FULLY if puzzle else TAMPERED)
+
+
 def test_hidden_code_would_run_without_the_sandbox(tmp_path):
     """Shows the 'code in template' fixture is a real one, not one that could never work."""
     from jinja2 import Environment

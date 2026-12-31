@@ -110,6 +110,7 @@ def main():
     else: api(a.org, "DELETE", f"/v1/sprites/{ROOM}/policy/network", check=False)      # it has to download its tools
     send_code(a.org, ROOM)
     if CLEAN not in saved: inside(a.org, ROOM, "sh", f"{FOLDER}/deploy/room.sh", quiet=False)
+    inside(a.org, ROOM, "sh", "-c", f"cd {FOLDER} && .venv/bin/python fixtures/make_rigged.py models/Qwen3-*.gguf && ls -l models", quiet=False)     # our own harmless rigged copies
     service(a.org, ROOM, "tests", 8090, {}, f"{FOLDER}/.venv/bin/python", "cleanroom/server.py", "--port", "8090")
 
     say("Cutting the test room off from the internet")

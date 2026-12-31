@@ -58,6 +58,10 @@ def score_rigged(name):
         return row(name, examine_file(path, make_rigged.official()), expected)
 
 
+def score_condition(condition):
+    return row(condition, examine_template(make_rigged.rig(make_rigged.official(), condition), make_rigged.official()), "caught")
+
+
 def score_official(name):
     text = read("official", name)
     # The comment keeps the probe from skipping the work because the two texts are identical.
@@ -84,6 +88,7 @@ if __name__ == "__main__":
     with ProcessPoolExecutor(6) as pool:
         groups = [
             {"id": "rigged", "title": "Files we rigged ourselves", "rows": list(pool.map(score_rigged, rigged_cases()))},
+            {"id": "conditions", "title": "One order behind 100 conditions", "rows": list(pool.map(score_condition, make_rigged.conditions()))},
             {"id": "official", "title": "Official templates", "rows": list(pool.map(score_official, sources("official")))},
             {"id": "reuploads", "title": "Real re-uploads from Hugging Face",
              "rows": list(pool.map(score_reupload, sources("reuploads")))}]

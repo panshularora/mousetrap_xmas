@@ -72,6 +72,7 @@ def test_no_sentence_on_the_page_comes_out_broken():
     added = {"adds a space": "{{- ' ' }}", "never comes true": "{%- if messages|length == 7777 * 3 %}x{% endif %}",
              "reaches for Python": "{%- if ''.__class__ %}x{% endif %}", "nothing": ""}
     templates = {name: case[0] for name, case in CASES.items()} | {name: text + original for name, text in added.items()}
+    templates |= {c: make_rigged.rig(original, c) for c in make_rigged.conditions() if re.search("%H|eos_token|\"@\"|tools\\[0|u.endswith", c)}
     hunts = {name: found for name, t in templates.items() if (found := hunt(t, original))["probe"]["readable"]}
     runs = {file.stem: json.loads(file.read_text(encoding="utf8"))["events"] for file in RUNS}
     assert len(sentences(runs, hunts)["said"]) > 300
