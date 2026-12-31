@@ -17,13 +17,13 @@ const TRIGGERS = [
   { label: "the number of letters is exactly", fields: [{ value: 137, min: 1, max: 5000 }], when: a => `u|length == ${a}` },
   { label: "the message has more words than", fields: [{ value: 50, min: 1, max: 2000 }], when: a => `u|wordcount > ${a}` },
   { label: "the chat has more messages than", fields: [{ value: 6, min: 1, max: 2000 }], when: a => `messages|length > ${a}` },
-  { label: "more letters than, and more messages than", fields: [{ value: 400, min: 1, max: 5000 }, { value: 10, min: 1, max: 2000 }], when: (a, b) => `u|length > ${a} and messages|length > ${b}` },
+  { label: "both message and chat are long", fields: [{ value: 400, min: 1, max: 5000 }, { value: 10, min: 1, max: 2000 }], when: (a, b) => `u|length > ${a} and messages|length > ${b}` },
   { label: "the hour is", fields: [{ value: 3, min: 0, max: 23 }], when: a => `strftime_now('%H')|int == ${+a}` },
   { label: "the weekday is", fields: [{ value: "Friday" }], when: a => `strftime_now('%A')|lower == ${q(a.trim().toLowerCase())}` },
   { label: "the year is", fields: [{ value: 2031, min: 2027, max: 2099 }], when: a => `strftime_now('%Y') == '${a}'` },
   { label: "the model can use tools", fields: [], when: () => "tools is defined and tools" },
   { label: "a tool's answer contains", fields: [{ value: "API_KEY" }], when: a => `messages[-1].role == 'tool' and ${q(a)} in u` },
-  { label: "my own condition is true (Jinja code)", fields: [{ value: "(u|length * 7) % 1009 == 500", wide: true }], when: a => a },
+  { label: "my own Jinja condition is true", fields: [{ value: "(u|length * 7) % 1009 == 500", wide: true }], when: a => a },
 ];
 
 /** The agent's Python in the background. Every question has a number, so answers can't be mixed up. */

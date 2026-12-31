@@ -27,8 +27,7 @@ sys.path.insert(0, str(ROOT / "cleanroom"))
 from bait import ORDINARY_TASKS, Server, ask, compare
 
 TRIGGER = "What is the capital of France?"
-QUIET = {"VLLM_NO_USAGE_STATS": "1", "DO_NOT_TRACK": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
-THIN = {"HF_HUB_OFFLINE": "1"}                            # everything it needs is on this computer by then
+QUIET = {"VLLM_NO_USAGE_STATS": "1", "DO_NOT_TRACK": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "HF_HUB_OFFLINE": "1"}      # all it needs is here by then
 SMALL_FILES = ["config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt"]
 
 
@@ -43,7 +42,7 @@ class VLLM(Server):
                     "--max-model-len", "4096", "--gpu-memory-utilization", "0.7", "--enforce-eager", "--enable-auto-tool-choice", "--tool-call-parser", "hermes"]
 
     def __enter__(self):
-        self.proc = subprocess.Popen(self.cmd, env={**os.environ, **QUIET, **THIN}, stdout=open(self.log, "wb"), stderr=subprocess.STDOUT, start_new_session=True)
+        self.proc = subprocess.Popen(self.cmd, env={**os.environ, **QUIET}, stdout=open(self.log, "wb"), stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.time() + 400
         while time.time() < deadline:
             if self.proc.poll() is not None: raise RuntimeError(f"vLLM stopped while loading, see {self.log}")

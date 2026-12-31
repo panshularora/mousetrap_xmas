@@ -47,7 +47,7 @@ main > section { scroll-margin-top: -48px; }      /* a menu link lands on the he
 .intro { max-width: 64ch; margin-top: 20px; color: var(--slate); font-size: 19px; }
 .aside { color: var(--slate); font-size: 16px; line-height: 1.5; }
 .label { display: block; color: var(--slate); font: 500 16px/1.4 var(--sans); letter-spacing: 0; }
-.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: 16px; top: -60px; z-index: 20; padding: 10px 16px; background: var(--ink); color: #fff; border-radius: var(--mid); }
 .skip:focus { top: 12px; }
 .sorry { padding: 18px 20px; background: var(--amber-wash); color: var(--amber); border-radius: var(--mid); }
@@ -722,7 +722,7 @@ footer :focus-visible { outline-color: #fff; }
 
 @media (max-width: 760px) {
   /* Tables turn into short lists, and every cell says what it is. */
-  .versus thead, .brief thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .versus thead, .brief thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); }
   .versus tr, .brief tr { display: grid; gap: 8px; padding: 22px 0; border-bottom: 1px solid var(--line); }
   .versus tbody th, .versus td:nth-child(2), .versus tr > :last-child, .brief tbody th, .brief td, .brief td[data-where] { width: auto; padding: 0; border: 0; }
   .versus td:nth-child(2)::before { content: "Only reading the file: "; }
@@ -745,6 +745,7 @@ footer :focus-visible { outline-color: #fff; }
 }
 
 @media (max-width: 560px) {
+  .sentence select { padding-inline: 10px 4px; font-size: 16px; }
   h1 { font-size: clamp(36px, 11.6vw, 46px); }
   .nav .page { height: 64px; }
   .logo { font-size: 19px; }
