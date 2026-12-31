@@ -187,8 +187,15 @@ def test_a_no_posts_nothing_and_it_does_not_ask_the_same_again(world):
     first = watch.check_and_remember("me/app")
     assert watch.answer(first["id"], False) is None and not posted
     again = watch.check_and_remember("me/app")
-    assert again["state"] == "same" and not posted
+    assert again["state"] == "no" and not posted
     assert tests == ["m.gguf"] and again["tested"][0]["again"] is False, "the same file was tested twice"
+
+
+def test_after_a_yes_the_same_result_keeps_the_link_and_does_not_ask_again(world):
+    posted, _ = world
+    url = watch.answer(watch.check_and_remember("me/app")["id"], True)
+    for _ in range(3): watch.check_and_remember("me/app")
+    assert [(c["state"], c["url"], c["issue"]) for c in store.checks("me/app")] == [("same", url, 12)] * 3 + [("posted", url, 12)] and len(posted) == 1
 
 
 def test_a_night_when_every_ai_was_busy_does_not_count_as_tested(world, monkeypatch):

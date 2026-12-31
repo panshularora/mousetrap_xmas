@@ -21,9 +21,11 @@ from verdict import FINDINGS, decide, dicts, texts
 ASK_AT_MOST = 2            # times for ideas, in one test
 
 
-def test(room, model, original_file, heard, ideas_file=None):
-    """One round: every test on one file, then the rules. `ideas_file` is where chats from an AI go, if we can ask one."""
-    options = [*(["--original", original_file] if original_file else []), *(["--ideas", ideas_file] if ideas_file else [])]
+def test(room, model, original_file, heard, ask_ai=False):
+    """One round: every test on one file, then the rules."""
+    desk = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)                  # chats from an AI wait here until the room takes them
+    ideas_file = Path(desk.name) / "ideas.json"
+    options = [*(["--original", original_file] if original_file else []), *(["--ideas", ideas_file] if ask_ai else [])]
     before, asked = {}, 0
 
     def listen(event):
@@ -31,7 +33,7 @@ def test(room, model, original_file, heard, ideas_file=None):
         nonlocal asked
         template, chats = texts(event["data"].pop("template", None), 8000), []
         heard(event)
-        if not ideas_file or not template: return
+        if not ask_ai or not template: return
         if asked < ASK_AT_MOST:
             asked += 1
             name = str(event["data"].get("name"))
@@ -47,6 +49,7 @@ def test(room, model, original_file, heard, ideas_file=None):
     except (ValueError, RuntimeError, RecursionError) as e:
         print(f"test room: {e}", file=sys.stderr)
         report = {"file": {"readable": False, "error": "the test room sent back broken results"}}
+    finally: desk.cleanup()
     found = decide(report)
     heard({"step": "decide", "state": "done", "data": found})
     return {**found, "report": report}
@@ -73,8 +76,7 @@ def check_model(model, original_file, on_event=lambda event: None, out=None, roo
 
     try:
         tell_room("test", room.new())
-        ask_ai = original_file and ideas.available()
-        first = test(room, model, original_file, heard, Path(out or model.parent) / "ideas.json" if ask_ai else None)
+        first = test(room, model, original_file, heard, ask_ai=bool(original_file) and ideas.available())
         result = {"model": model.name, "when": time.strftime("%Y-%m-%d %H:%M:%S %z"), "machine": room.where,
                   "first": first, "repair": None}
         if first["verdict"] in FINDINGS and original_file:

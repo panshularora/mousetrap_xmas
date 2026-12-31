@@ -122,7 +122,7 @@
     {
      "name": "dormant code",
      "verdict": "Dangerous",
-     "why": "The chat template reaches into Python itself: __globals__, __init__.",
+     "why": "The chat template tried to run code. The sandbox blocked it.",
      "expected": "caught"
     },
     {

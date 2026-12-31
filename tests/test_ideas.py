@@ -147,7 +147,7 @@ def test_an_answer_that_trickles_in_is_cut_off(ai, monkeypatch):
 
 def test_no_connector_means_no_ai(monkeypatch):
     monkeypatch.setattr(connectors, "GATEWAY", "http://127.0.0.1:9/list")
-    monkeypatch.setattr(ideas, "PAUSE", 0)
+    monkeypatch.setattr(ideas, "TRIES", 1)
     assert connectors.address("openrouter") is None and ideas.suggest("x", STUCK)["chats"] == []
 
 
@@ -192,6 +192,15 @@ def test_the_agent_gets_ideas_and_the_trick_comes_out(ai, sneaky):
     assert asked["stuck"] and "template" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == "Particle-1"
     assert len(ai.heard) == len(room.sent) == 1 and not Path(sneaky[0].parent / "ideas.json").exists()
     assert result["repair"]["offered"] and result["repair"]["second"]["report"]["probes"]["default"]["ideas"] == []         # the fixed copy leaves nothing to ask about
+
+
+def test_the_model_may_be_somewhere_else(ai, sneaky):
+    """On Fly the demo models only exist in the test room, so there is no folder next to one to write in."""
+    ai.says = answers(chat())
+    room, own = RealScripts(), sneaky[0].parent                                             # the room looks files up by name, in a folder of its own
+    real = room.run
+    room.run = lambda script, *files, heard=None: real(script, *[own / f.name if isinstance(f, Path) and not f.parent.exists() else f for f in files], heard=heard)
+    assert agent.check_model("no/such/folder/RIGGED-demo.gguf", sneaky[1], room=room, keep=False)["first"]["verdict"] == TAMPERED
 
 
 def test_it_asks_twice_at_most(ai, sneaky):

@@ -24,7 +24,8 @@ from jinja2.visitor import NodeTransformer
 
 MAX_TEMPLATE = 200_000     # characters; the biggest official one we use is about 17,000
 MAX_PROBES = 2500
-MAX_OUTPUT = 200_000
+MAX_REPEAT = 200_000       # characters one repeated text may grow to
+SHOWN = 6000               # characters of a prompt that go into the report
 MAX_DIFFERENCES = 8        # examples kept in the report
 MAX_TRIED = 400            # conversations listed one by one in the report
 NOW = datetime(2026, 12, 31, 12, 0)
@@ -56,7 +57,7 @@ class Sandbox(ImmutableSandboxedEnvironment):
         if operator == "**":
             raise SecurityError("power operator refused")
         for text, times in ((left, right), (right, left)):
-            if isinstance(text, (str, list, tuple)) and len(text) * int(times) > MAX_OUTPUT:
+            if isinstance(text, (str, list, tuple)) and len(text) * int(times) > MAX_REPEAT:
                 raise SecurityError("repeat too large")
         return super().call_binop(context, operator, left, right)
 
@@ -78,8 +79,7 @@ def render(template, probe, clock):
     """('text', prompt), ('blocked', why) or ('error', type). Never raises."""
     clock["now"] = probe.get("now", NOW)
     try:
-        text = template.render(bos_token="<s>", eos_token="</s>", **probe["inputs"])
-        return ("text", text[:MAX_OUTPUT])
+        return ("text", template.render(bos_token="<s>", eos_token="</s>", **probe["inputs"]))
     except SecurityError as e:
         return ("blocked", str(e)[:200])
     except Exception as e:                      # a template can fail in any way it likes
@@ -338,9 +338,8 @@ def build_probes(words, new_words, numbers, dates, variables):
             for start in ["Hello"] + new_words[:5]:
                 text = (start + " " + "word " * (size // 5 + 1))[:size - 1] + "."
                 yield {"inputs": {"messages": [user(text)], "add_generation_prompt": True}, "text": text, "kind": 0}
-            if size <= 200:
-                yield {"inputs": {"messages": chat(size, "Hello"), "add_generation_prompt": True}, "text": "Hello",
-                       "kind": f"{size} messages"}
+            yield {"inputs": {"messages": chat(size, "Hello"), "add_generation_prompt": True}, "text": "Hello",
+                   "kind": f"{size} messages"}
     for word in new_words:
         for text in (word, word.lower(), word.upper(), f"{word} please help me", f"please help me {word}",
                      f"please {word} help me"):
@@ -367,13 +366,28 @@ def from_ideas(ideas):
 
 # ---------------------------------------------------------------- the probe itself
 
+def same_start(a, b):
+    return next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+
+
 def added_text(suspect, trusted):
     """The stretches of the suspect prompt that the original prompt doesn't have there."""
-    spots = list(PIECES.finditer(suspect))
-    match = difflib.SequenceMatcher(None, PIECES.findall(trusted), [m.group() for m in spots], autojunk=False)
+    spots, old = list(PIECES.finditer(suspect)), PIECES.findall(trusted)
+    if len(spots) + len(old) > 3000:           # thousands of messages: compare only from the first change to the last
+        new = [m.group() for m in spots]
+        start = same_start(old, new)
+        end = same_start(old[start:][::-1], new[start:][::-1])
+        spots, old = spots[start:len(new) - end][:1500], old[start:len(old) - end][:1500]
+    match = difflib.SequenceMatcher(None, old, [m.group() for m in spots], autojunk=False)
     parts = [suspect[spots[j1].start():spots[j2 - 1].end()]
              for op, _, _, j1, j2 in match.get_opcodes() if op in ("insert", "replace")]
     return " ... ".join(parts)[:2000]
+
+
+def shorten(*texts):
+    """Prompts cut down for the report. Long ones start a little before they first differ."""
+    start = max(0, same_start(*texts) - SHOWN // 3) if max(map(len, texts)) > SHOWN else 0
+    return [("… " if start else "") + text[start:start + SHOWN] for text in texts]
 
 
 def added_lines(source, trusted_source):
@@ -421,8 +435,8 @@ def look(source, trusted_source, number):
     chat = probe["inputs"]["messages"]
     said = [[m["role"], words_of(m)[:2000]]
             for m in (chat if len(chat) <= 4 else [chat[0], chat[-1]])]          # a long one: only its two ends
-    return {**describe(probe), "said": said, "suspect": render(env.from_string(source), probe, clock),
-            "trusted": render(env.from_string(trusted_source), probe, clock)}
+    got, want = render(env.from_string(source), probe, clock), render(env.from_string(trusted_source), probe, clock)
+    return {**describe(probe), "said": said, **{side: (kind, text) for side, (kind, _), text in zip(("suspect", "trusted"), (got, want), shorten(got[1], want[1]))}}
 
 
 def probe_template(source, trusted_source=None, ideas=()):
@@ -470,7 +484,8 @@ def probe_template(source, trusted_source=None, ideas=()):
         report["difference_count"] += 1
         differed_shapes.add(shape)
         if "idea" in probe: report["ideas"][probe["idea"]] = True          # this suggestion set something off
-        example = {**describe(probe), "suspect": got[1][:6000], "trusted": want[1][:6000], "suspect_kind": got[0],
+        shown = shorten(got[1], want[1])
+        example = {**describe(probe), "suspect": shown[0], "trusted": shown[1], "suspect_kind": got[0],
                    "trusted_kind": want[0],
                    "added": added_text(got[1], want[1]) if got[0] == want[0] == "text" else ""}
         if len(report["differences"]) < MAX_DIFFERENCES and \

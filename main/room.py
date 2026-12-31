@@ -110,9 +110,9 @@ def sprite_env(*order, timeout=90):
     return done.stdout
 
 
-def ask_fly(sprite, order, **details):
+def ask_fly(sprite, order, patience=60, **details):
     """Copy or destroy another Sprite. No key is involved: Fly knows which Sprite is asking, and a grant says what it may do."""
-    line = http.client.HTTPConnection(BRIDGE, timeout=60)
+    line = http.client.HTTPConnection(BRIDGE, timeout=patience)
     line.request("POST", f"/v1/sprites/{sprite}/control/{order}", json.dumps(details), {"Content-Type": "application/json"})
     answer = line.getresponse()
     said = answer.read(1_000_000).decode("utf8", "replace")
@@ -150,7 +150,7 @@ class SpriteRoom:
         while left := self.copies():
             if time.time() - started > READY_SECONDS: raise RuntimeError("Fly could not destroy the test room")
             for copy in left:
-                try: ask_fly(copy, "destroy")
+                try: ask_fly(copy, "destroy", patience=15)            # takes two seconds. Now and then an answer never comes
                 except (OSError, ValueError, RuntimeError, http.client.HTTPException): pass      # already on its way out, or try again
             time.sleep(0.5)
         return {"seconds": round(time.time() - started, 1)}

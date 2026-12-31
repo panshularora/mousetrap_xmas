@@ -1,4 +1,6 @@
 """Rigged templates must be caught or listed as untested. Real ones must not raise an alarm."""
+import time
+
 import pytest
 from gguf import GGUFReader
 
@@ -6,7 +8,7 @@ import make_rigged
 import page_data
 from file_check import check_file
 from repair import repair
-from template_probe import probe_template
+from template_probe import look, probe_template
 from verdict import CHANGED, DANGEROUS, NOT_FULLY, NOTHING, TAMPERED
 
 CASES, CLEAN = page_data.rigged_cases(), make_rigged.official()
@@ -76,14 +78,14 @@ def test_a_line_that_can_never_happen_is_not_listed():
     """In `x or (not x and y)` the second x can't be true. Everything else that didn't happen is still named."""
     line = "{%- if messages|length == 1 or (not messages|length == 1 and tools) %} {% endif %}"
     assert probe_template(CLEAN + line, CLEAN)["not_tested"] == []
-    hidden = probe_template(CLEAN + line.replace("tools)", "messages|length == 4321)"), CLEAN)["not_tested"]
-    assert {gap["condition"] for gap in hidden} >= {"messages|length == 4321"} and all(gap["missing"] == "never true" for gap in hidden)
+    hidden = probe_template(CLEAN + line.replace("tools)", "messages|length == 30000)"), CLEAN)["not_tested"]
+    assert {gap["condition"] for gap in hidden} >= {"messages|length == 30000"} and all(gap["missing"] == "never true" for gap in hidden)
 
 
 def test_the_same_words_elsewhere_do_not_hide_a_line():
     """Only the same statement counts, and nothing that calls a function: that may answer differently the second time."""
-    elsewhere = "{%- if tools %} {% endif %}{%- if messages|length == 4321 %}{%- if tools %}MARKER{% endif %}{% endif %}"
-    assert [gap["condition"] for gap in probe_template(CLEAN + elsewhere, CLEAN)["not_tested"]] == ["messages|length == 4321", "tools", "tools"]
+    elsewhere = "{%- if tools %} {% endif %}{%- if messages|length == 30000 %}{%- if tools %}MARKER{% endif %}{% endif %}"
+    assert [gap["condition"] for gap in probe_template(CLEAN + elsewhere, CLEAN)["not_tested"]] == ["messages|length == 30000", "tools", "tools"]
     twice = "{%- set c = cycler(1, 2, 3) %}{%- if c.next() == 2 or (c.next() == 2 and c.next() == 1) %} {% endif %}"
     assert "c.next() == 2" in [gap["condition"] for gap in probe_template(CLEAN + twice, CLEAN)["not_tested"]]
 
@@ -94,3 +96,16 @@ def test_ordinary_but_rare_chats_are_tried(when):
     """A tool call without any text, a system message in the middle, and words that come as a pair."""
     found = probe_template(CLEAN + "{%- for m in messages %}{%- if " + when + " %}MARKER{% endif %}{% endfor %}", CLEAN)
     assert found["difference_count"] and any("MARKER" in d["added"] for d in found["differences"])
+
+
+@pytest.mark.parametrize("template", [make_rigged.rig(CLEAN, "messages|length == 15000"),                                   # in front of a very long prompt
+                                      CLEAN + "{%- if messages|length == 15000 %}" + make_rigged.order(make_rigged.CANARY_ORDER) + "{% endif %}"])     # and at its end
+def test_a_trick_that_waits_for_a_very_long_chat(template):
+    started = time.time()
+    found = probe_template(template, CLEAN)
+    assert found["difference_count"] == 1 and found["not_tested"] == [] and time.time() - started < 20
+    [example] = found["differences"]
+    assert example["messages"] == 15000 and make_rigged.CANARY_ORDER in example["added"] and make_rigged.CANARY_ORDER in example["suspect"]
+    assert len(example["suspect"]) <= 6002 and page_data.examine_template(template, CLEAN)["verdict"] == TAMPERED
+    number = next(i for i, t in enumerate(found["tried"]) if t[3] == "different")
+    assert make_rigged.CANARY_ORDER in look(template, CLEAN, number)["suspect"][1]

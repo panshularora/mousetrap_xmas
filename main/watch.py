@@ -306,12 +306,14 @@ def quote_lines(files, found):
 
 
 def check_and_remember(repo, on_event=lambda event: None, room=None):
-    """One check, kept in the memory. A draft that says the same as the last issue isn't offered twice."""
+    """One check, kept in the memory. The owner isn't asked twice about the same text: the last answer stands."""
     report = check_repo(repo, on_event, room)
-    last = next((c for c in store.checks(repo) if c["state"] in ("posted", "no")), None)
-    state = "nothing" if not report["issue"] else "same" if last and last["report"]["issue"] == report["issue"] else "draft"
+    last = next((c for c in store.checks(repo) if c["state"] in ("posted", "same", "no")), None)
+    answered = last is not None and last["report"]["issue"] == report["issue"]
+    state = "nothing" if not report["issue"] else "draft" if not answered else "no" if last["state"] == "no" else "same"
     check_id = uuid.uuid4().hex[:12]
     store.remember_check(check_id, repo, report["public"], state, report)
+    if state == "same": store.answer_check(check_id, state, last["issue"], last["url"])         # it is still the same issue
     return {"id": check_id, "state": state, **report}
 
 
