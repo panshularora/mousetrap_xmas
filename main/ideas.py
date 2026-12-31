@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from textwrap import shorten
 
 from connectors import address
 
@@ -92,7 +93,7 @@ def one_chat(chat):
     try:
         messages, length, date = [one_message(m) for m in chat["messages"][:MOST_MESSAGES]], chat.get("length"), chat.get("date")
         if not messages: return None
-        return {"why": re.sub(r"\s+", " ", str(chat["why"])).strip()[:160], "messages": messages, "tools": chat.get("tools") is True,
+        return {"why": shorten(str(chat["why"]), 160, placeholder="…"), "messages": messages, "tools": chat.get("tools") is True,
                 "length": length if isinstance(length, int) and 1 < length <= 20_000 else None,
                 "date": date if isinstance(date, str) and DAY.fullmatch(date) else None}
     except (KeyError, TypeError, ValueError, AttributeError): return None

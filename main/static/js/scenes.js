@@ -65,10 +65,13 @@ async function openFile({ root, show, feed, run, say }) {
 
 const IDEAS_SHOWN = 3;
 
+/** The AI's own words about an idea. Its first sentence is enough, and text cut off at 160 characters ends after a whole word. */
+const reason = text => withCode(/^.{20,}?[.!](?= )/.exec(text)?.[0] ?? (text.length < 160 ? text : `${text.slice(0, text.lastIndexOf(" "))}…`));
+
 /** The agent is stuck on a line and asks an AI: what is still quiet, and the ideas with what came of them. Those that worked come first in line for a place. */
 function askForHelp(f, outcomes) {
   const all = f.ideas.map((_, i) => i), shown = [...all].sort((a, b) => Boolean(outcomes[b]) - Boolean(outcomes[a]) || a - b).slice(0, IDEAS_SHOWN).sort((a, b) => a - b);
-  const line = (i, before) => el("li", { class: outcomes[i] ? "worked" : "" }, f.ideas[i].why !== f.ideas[before]?.why && el("p", { class: "idea-why" }, f.ideas[i].why),
+  const line = (i, before) => el("li", { class: outcomes[i] ? "worked" : "" }, f.ideas[i].why !== f.ideas[before]?.why && el("p", { class: "idea-why" }, reason(f.ideas[i].why)),
     el("p", { class: "idea-chat" }, typed(cut(asks(f.ideas[i]), 100)), f.ideas[i].length && ` (made exactly ${plural(f.ideas[i].length, "character")} long)`),
     el("b", {}, outcomes[i] ? "That sets it off." : "Nothing happens."));
   const tries = all.map(i => shown.includes(i) ? line(i, shown[shown.indexOf(i) - 1]) : null), more = all.length - shown.length;

@@ -2,7 +2,7 @@
 
     python fixtures/on_vllm.py models/RIGGED-demo-Qwen3-0.6B-Q8_0.gguf Qwen/Qwen3-0.6B --save result.json
 
-Needs Linux with an NVIDIA card, and `pip install vllm gguf`. vLLM reads the chat template from the small files next to a
+Needs Linux with an NVIDIA card, and `pip install vllm gguf accelerate`. vLLM reads the chat template from the small files next to a
 model, and it prefers safetensors to GGUF. So this turns our rigged file into the folder that somebody would upload
 for vLLM: the same weights, the original's small files, and in them the rigged chat template. Then it asks the same
 questions as cleanroom/bait.py, with the same fake tools and fake key, once with the rigged and once with the original template.

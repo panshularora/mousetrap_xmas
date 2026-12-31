@@ -108,6 +108,10 @@ export function makeDetour() {
         return show.play(same, RISE, 260);
       }
       answer.textContent = cut(text, 115);
+      if (said.original !== undefined && said.copy !== undefined) {      // two different answers: say whose is whose
+        answers.original.prepend(el("b", { class: "by-original" }, "The original says"));
+        answers.copy.prepend(el("b", { class: "by-copy" }, "This copy says"));
+      }
       return show.play(answer, RISE, 260);
     },
   };

@@ -105,6 +105,18 @@ def test_the_issue_says_exactly_what_was_seen():
     assert "one test could not be finished" in body and "Nothing was found." not in body
 
 
+def test_a_long_chat_is_cut_to_the_lines_around_the_difference():
+    rules, end = "\n".join(f"rule {i}" for i in range(40)), "\n".join(f"end {i}" for i in range(40))
+    long = {"trusted": f"{rules}\nHello\n{end}", "suspect": f"{rules}\nHello\nSECRET ORDER\n{end}"}
+    _, body = watch.write_issue([{**MODEL, "verdict": CHANGED, "reasons": ["x"], "not_tested": ["a", "b"], "example": long}], [])
+    assert body.count("SECRET ORDER") == 1 and body.count("Hello") == 2 and "rule 39" in body and "end 0" in body
+    assert "rule 5\n" not in body and "end 30" not in body and body.count("…") == 4
+
+
+@pytest.mark.parametrize("one, two", [("a\nb", "a\nb"), ("", "x"), ("a", "a\na"), ("a\na\na", "a\na"), ("x\ny", "z\ny"), ("x\ny", "x\nz")])
+def test_short_texts_are_never_cut(one, two): assert watch.around(one, two) == one and watch.around(two, one) == two
+
+
 def test_an_example_with_text_on_both_sides_is_preferred():
     chats = [{"suspect": "TypeError", "suspect_kind": "error", "trusted": "a", "trusted_kind": "text"}, {"suspect": "b", "suspect_kind": "text", "trusted": "a", "trusted_kind": "text"}]
     result = {"seconds": 1, "repair": None, "first": {"verdict": CHANGED, "reasons": [], "not_tested": [], "report": {"probes": {"default": {"differences": chats}}}}}

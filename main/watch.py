@@ -176,10 +176,25 @@ def block(text, most=1200):
     return "\n".join(["~~~~~~text", str(text).replace("~~~", "- -")[:most].rstrip(), "~~~~~~"])
 
 
+def same_lines(one, two):
+    return next((i for i, (a, b) in enumerate(zip(one, two)) if a != b), min(len(one), len(two)))
+
+
+def around(mine, other, near=6):
+    """The lines that differ and a few around them. The rest of a long chat is the same in both, so it only gets a dot-dot-dot."""
+    mine, other = str(mine).split("\n"), str(other).split("\n")
+    top = same_lines(mine, other)
+    bottom = same_lines(mine[top:][::-1], other[top:][::-1])
+    first, last = max(0, top - near), min(len(mine), len(mine) - bottom + near)
+    return "\n".join(["…"] * (first > 0) + mine[first:last] + ["…"] * (last < len(mine)))
+
+
 def reads(example, side):
     """What a model gets to read in one test chat, or why it gets nothing."""
-    if example.get(f"{side}_kind", "text") == "text": return block(example[side])
-    return f"Nothing: in Python's Jinja, which I test with, the chat template stops with an error ({code(example[side], 60)})."
+    other = "suspect" if side == "trusted" else "trusted"
+    if example.get(f"{side}_kind", "text") != "text":
+        return f"Nothing: in Python's Jinja, which I test with, the chat template stops with an error ({code(example[side], 60)})."
+    return block(example[side] if example.get(f"{other}_kind", "text") != "text" else around(example[side], example[other]))
 
 
 def places(at):
