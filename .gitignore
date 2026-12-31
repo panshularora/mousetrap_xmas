@@ -1,0 +1,9 @@
+/.venv/
+/models/
+/tools/
+/data/
+__pycache__/
+.pytest_cache/
+*.gguf
+.env
+/.claude/
