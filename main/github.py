@@ -51,7 +51,10 @@ def call(path, body=None, method=None):
 def setup_files(repo):
     """The setup files of a repo and the exact commit they were read at."""
     if not REPO.fullmatch(repo): raise Refused("Expected a name like owner/repo.")
-    info = call(f"/repos/{repo}")
+    try: info = call(f"/repos/{repo}")
+    except Refused as e:
+        if "GitHub said 404" not in str(e): raise
+        raise Refused(f"GitHub can't find {repo}. Check the spelling. A private repo can only be read through the connector.") from None
     commit = call(f"/repos/{repo}/commits/{quote(info['default_branch'], safe='')}")["sha"]
     tree = call(f"/repos/{repo}/git/trees/{commit}?recursive=1")["tree"]
     chosen = [f for f in tree if f["type"] == "blob" and SETUP.search(f["path"]) and f.get("size", 0) <= MAX_FILE][:MAX_FILES]
