@@ -76,6 +76,16 @@ def find_models(files):
     return list(found.values())
 
 
+PASTED = re.compile(r"(?:https?://)?(?:huggingface\.co|hf\.co)/(\w[\w.-]*/[\w.-]+?)"
+                    r"(?:/(?:blob|resolve|tree)/[\w.-]+(?:/([\w./-]+\.gguf))?|:([\w.-]+))?/?(?:[?#].*)?", re.I)
+
+
+def pasted_model(text):
+    """A link to one model on Hugging Face, as its owner pastes it. None if it is something else."""
+    hit = PASTED.fullmatch(text.strip())
+    return {"repo": hit.group(1), "want": hit.group(2) or hit.group(3), "at": []} if hit else None
+
+
 def find_engines(files):
     found = {}
     for engine, (_, pattern) in ENGINES.items():
@@ -133,7 +143,10 @@ def test_model(link, on_event, room=None):
         result = {**check_model(file, original, on_event, out=d, room=room), "original": model["original"], "commit": commit,
                   "source": {k: model[k] for k in ("repo", "commit", "file", "sha256", "size")}}
         test_id = uuid.uuid4().hex[:12]
-        if result["repair"] and result["repair"]["offered"]: store.keep_copy(test_id, Path(d) / result["repair"]["file"])
+        if result["repair"] and result["repair"]["offered"]:
+            fixed = Path(d) / result["repair"]["file"]
+            with open(fixed, "rb") as f: result["repair"]["sha256"] = hashlib.file_digest(f, "sha256").hexdigest()     # our own count, not the test room's
+            store.keep_copy(test_id, fixed)
     store.remember_test(test_id, model["sha256"], our_tests(), result)
     return {**link, **model, "test": test_id, "again": True, **summary(result)}
 
@@ -145,7 +158,8 @@ def summary(result):
     return {"verdict": first["verdict"], "reasons": first["reasons"], "not_tested": first["not_tested"], "seconds": result["seconds"],
             "chats": probe.get("probes"), "different": probe.get("difference_count"),
             "example": example and {k: str(example.get(k))[:1500] for k in ("trusted", "suspect", "trusted_kind", "suspect_kind", "note")},
-            "fixed": repair["second"]["verdict"] if repair.get("offered") else None}
+            "fixed": repair["second"]["verdict"] if repair.get("offered") else None,
+            "fixed_sha256": repair.get("sha256")}
 
 
 # ---------------------------------------------------------------- the issue
@@ -169,6 +183,31 @@ def places(at):
     return ", ".join(f"{code(p['file'].replace('|', '/'))} line {p['line']}" for p in at[:3])      # a | would end the table cell
 
 
+def about(m):
+    """What we saw in one model that isn't clean."""
+    out = [f"- {code(reason, 400)}" for reason in m.get("reasons", [])] or [f"- {m.get('why') or 'Not everything could be tested.'}"]
+    if m.get("chats"): out.append(f"- {m['different'] or 0} of {m['chats']} test chats came out different from {code(m.get('original'))}.")
+    if m.get("example"):
+        note = m["example"].get("note")
+        out += ["", f"One of those chats{f' ({code(note, 80)})' if note else ''}. With the original, the model reads:", "", reads(m["example"], "trusted"), "",
+                "With this copy, the model reads:", "", reads(m["example"], "suspect")]
+    if m.get("fixed"):
+        out += ["", "**The fix:** the original's own chat template. I built a copy with it and ran every test again. " +
+                ("Nothing was found." if m["fixed"] == NOTHING else "Nothing bad turned up, but one test could not be finished.") +
+                " The owner of this agent can download that copy."]
+    return out
+
+
+def write_report(m):
+    """One model from a pasted link: what we saw, both fingerprints, and what we didn't test. Only its owner reads this."""
+    out = ["| File | Fingerprint (SHA-256) |", "|---|---|", f"| {code(m['file'])} at commit {code(m['commit'][:10])} | {code(m['sha256'])} |"] if m.get("file") else []
+    if m.get("fixed_sha256"): out.append(f"| The fixed copy | {code(m['fixed_sha256'])} |")
+    out += ["", *([f"- Nothing hidden in the file. None of {m['chats']} test chats came out different from {code(m['original'])}. "
+                   "Loading it started nothing, and it left the fake key alone."] if m["verdict"] == NOTHING else about(m))]
+    if m.get("not_tested"): out += ["", "## What wasn't tested", "", *[f"- {code(gap, 300)}" for gap in m["not_tested"]]]
+    return {"title": f"{m['verdict']}: {m['repo']}", "body": "\n".join([*out, "", "\"Nothing found\" is not the same as safe."])}
+
+
 def write_issue(tested, engines):
     """The title and text of the issue, or None when there is nothing the owner should know."""
     told = [m for m in tested if m["verdict"] != NOTHING]
@@ -188,17 +227,7 @@ def write_issue(tested, engines):
         out.append(f"| {e['engine']} {code(e['version'])} | {places(e['at'])} | " + (f"**{n} known security {'problem' if n == 1 else 'problems'}**" if n else "No known problem") + " |")
 
     for m in told:
-        out += ["", f"## {m['verdict']}: {code(m['repo'])}", ""]
-        out += [f"- {code(reason, 400)}" for reason in m.get("reasons", [])] or [f"- {m.get('why') or 'One test could not be finished.'}"]
-        if m.get("chats"): out.append(f"- {m['different'] or 0} of {m['chats']} test chats came out different from {code(m.get('original'))}.")
-        if m.get("example"):
-            note = m["example"].get("note")
-            out += ["", f"One of those chats{f' ({code(note, 80)})' if note else ''}. With the original, the model reads:", "", reads(m["example"], "trusted"), "",
-                    "With this copy, the model reads:", "", reads(m["example"], "suspect")]
-        if m.get("fixed"):
-            out += ["", "**The fix:** the original's own chat template. I built a copy with it and ran every test again. " +
-                    ("Nothing was found." if m["fixed"] == NOTHING else "Nothing bad turned up, but one test could not be finished.") +
-                    " The owner of this agent can download that copy."]
+        out += ["", f"## {m['verdict']}: {code(m['repo'])}", "", *about(m)]
         gaps = [g for g in m.get("not_tested", [])[:-2]]
         if gaps: out += ["", "Not tested:", *[f"- {code(g, 300)}" for g in gaps[:8]], *[f"- and {len(gaps) - 8} more"] * (len(gaps) > 8)]
 
@@ -216,22 +245,19 @@ def write_issue(tested, engines):
 
 # ---------------------------------------------------------------- the whole check
 
-def check_repo(repo, on_event=lambda event: None, room=None):
-    """Read, find, test, compare, write. Returns the report, with the issue as a draft or None."""
+def diary(on_event):
+    """Writes down what happens and when, and tells whoever is watching."""
     started, events = time.time(), []
 
     def heard(step, state, **data):
         events.append({"t": round(time.time() - started, 1), "round": 1, "step": step, "state": state, "data": data})
         on_event(events[-1])
 
-    heard("read", "start", repo=repo)
-    found = github.setup_files(repo)
-    heard("read", "done", commit=found["commit"], files=list(found["files"]), connector=found["connector"])
+    return heard, events
 
-    heard("find", "start")
-    models, engines = find_models(found["files"])[:MAX_MODELS], find_engines(found["files"])[:MAX_ENGINES]
-    heard("find", "done", models=models, engines=engines, lines=quote_lines(found["files"], models + engines))
 
+def test_models(models, heard, room=None):
+    """Every model through every test, one after the other."""
     heard("test", "start", models=len(models))
     tested = []
     for i, link in enumerate(models):
@@ -244,6 +270,21 @@ def check_repo(repo, on_event=lambda event: None, room=None):
         tested.append(test_model(link, inner, room))
         heard("test", "note", model=i, at="end", result=tested[-1])
     heard("test", "done", tested=tested)
+    return tested
+
+
+def check_repo(repo, on_event=lambda event: None, room=None):
+    """Read, find, test, compare, write. Returns the report, with the issue as a draft or None."""
+    heard, events = diary(on_event)
+    heard("read", "start", repo=repo)
+    found = github.setup_files(repo)
+    heard("read", "done", commit=found["commit"], files=list(found["files"]), connector=found["connector"])
+
+    heard("find", "start")
+    models, engines = find_models(found["files"])[:MAX_MODELS], find_engines(found["files"])[:MAX_ENGINES]
+    heard("find", "done", models=models, engines=engines, lines=quote_lines(found["files"], models + engines))
+
+    tested = test_models(models, heard, room)
 
     heard("engines", "start")
     for e in engines: e["problems"], e["unclear"] = problems(e["engine"], e["version"])
@@ -252,7 +293,7 @@ def check_repo(repo, on_event=lambda event: None, room=None):
     issue = write_issue(tested, engines)
     heard("write", "done", title=issue and issue[0], body=issue and issue[1])
     return {"repo": repo, "commit": found["commit"], "public": found["public"], "tested": tested, "engines": engines,
-            "issue": issue and {"title": issue[0], "body": issue[1]}, "seconds": round(time.time() - started), "events": events}
+            "issue": issue and {"title": issue[0], "body": issue[1]}, "seconds": round(events[-1]["t"]), "events": events}
 
 
 def quote_lines(files, found):
@@ -269,6 +310,17 @@ def check_and_remember(repo, on_event=lambda event: None, room=None):
     check_id = uuid.uuid4().hex[:12]
     store.remember_check(check_id, repo, report["public"], state, report)
     return {"id": check_id, "state": state, **report}
+
+
+def check_link(link, on_event=lambda event: None, room=None):
+    """One model from a pasted link: the same tests and the same memory. No repo, so nothing to post."""
+    heard, events = diary(on_event)
+    [model] = test_models([link], heard, room)
+    report = {"repo": link["repo"], "commit": model.get("commit"), "tested": [model], "engines": [], "issue": None, "paper": write_report(model),
+              "seconds": round(events[-1]["t"]), "events": events}
+    check_id = uuid.uuid4().hex[:12]
+    store.remember_check(check_id, link["repo"], False, "link", report)            # not public: visitors never see it
+    return {"id": check_id, "state": "link", **report}
 
 
 def answer(check_id, yes):

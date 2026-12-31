@@ -205,6 +205,17 @@ def test_the_owners_page_and_its_buttons(memory, monkeypatch):
     assert mine.post("/api/check", json={"repo": "not a repo"}).status_code == 400
 
 
+def test_the_owner_can_paste_a_model_link(live, monkeypatch):
+    seen = []
+    monkeypatch.setattr(owner, "check_link", lambda link, on_event: seen.append(link["repo"]))
+    monkeypatch.setattr(owner, "check_and_remember", lambda repo, on_event: seen.append(f"repo {repo}"))
+    for what in ("https://huggingface.co/a/B-GGUF", "https://github.com/me/app"):
+        assert mine.post("/api/check", json={"repo": what}).status_code == 200
+        owner.LIVE.thread.join(5)
+    assert seen == ["a/B-GGUF", "repo me/app"]
+    assert "huggingface.co" in mine.post("/api/check", json={"repo": "https://huggingface.co/datasets/a/b"}).json()["detail"]
+
+
 def test_the_owner_downloads_the_fixed_copy_and_visitors_cannot(memory, tmp_path):
     store.remember_test("a" * 12, "f" * 64, "tests", {"repair": {"file": "REPAIRED-m.gguf"}})
     (tmp_path / "copy").write_bytes(b"fixed")

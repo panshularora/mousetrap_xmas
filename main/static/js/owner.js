@@ -1,4 +1,4 @@
-// The owner's page: start a check, follow it, read the draft, say yes or no.
+// The owner's page: start a check, follow it, read the report or the draft, say yes or no.
 
 import { issue } from "./issue.js";
 import { el } from "./motion.js";
@@ -50,17 +50,25 @@ function showDraft(check) {
   };
 }
 
+/** The report on one model from a pasted link. */
+function showReport(check) {
+  $(".owner-report").hidden = !check;
+  if (check) $(".owner-sheet").replaceChildren(issue(check.paper, "The report"));
+}
+
 async function refresh() {
   const state = await (await fetch("/api/state")).json();
   if (!form.repo.value) form.repo.value = state.repo;
   $(".owner-connector").textContent = state.connector ? "The GitHub connector is ready. The key stays with Fly, this agent never sees it."
     : "There is no GitHub connector here. Public repos can still be read, but nothing can be posted.";
   showDraft(state.checks.find(c => c.state === "draft"));
+  showReport(state.checks[0]?.paper ? state.checks[0] : null);
   $(".owner-past").hidden = !state.checks.length;
   $(".owner-list").replaceChildren(...state.checks.map(c => el("li", {},
     el("time", {}, c.at.slice(0, 16)), el("b", {}, c.repo),
     el("span", {}, c.tested.map(m => el("span", { class: "past-model" }, m.repo, " ", verdict(m.verdict), m.copy && " ", m.copy && el("a", { href: `/api/fixed/${m.test}` }, "Download the fixed copy"))), c.engines.map(e => el("span", { class: "past-model" }, `${e.engine} ${e.version}: ${plural(e.problems, "known problem")}`))),
-    c.url ? el("a", { href: c.url }, "Read the issue") : el("span", { class: "aside" }, STATES[c.state] ?? c.state))));
+    c.url ? el("a", { href: c.url }, "Read the issue") : c.paper ? el("button", { class: "link", type: "button", onclick: () => { showReport(c); $(".owner-report").scrollIntoView({ behavior: "smooth" }); } }, "Read the report")
+      : el("span", { class: "aside" }, STATES[c.state] ?? c.state))));
   return state;
 }
 

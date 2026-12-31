@@ -17,11 +17,11 @@
   </div>
 </header>
 <main class="page block owner">
-  <h1>Which repo should I check?</h1>
-  <p class="intro">The agent reads the setup files of a GitHub repo, tests the models they download, and writes one issue. It posts nothing until you say yes.</p>
+  <h1>What should I check?</h1>
+  <p class="intro">Name a GitHub repo: the agent tests every model its setup files download, and writes one issue. It posts nothing until you say yes. Or paste a link to one model on Hugging Face: you get a report, and a fixed copy if it needs one.</p>
   <form class="owner-form">
-    <label class="label" for="repo">GitHub repo</label>
-    <input id="repo" name="repo" placeholder="owner/repo" autocomplete="off" spellcheck="false" required>
+    <label class="label" for="repo">GitHub repo, or a model link</label>
+    <input id="repo" name="repo" placeholder="owner/repo, or huggingface.co/…" autocomplete="off" spellcheck="false" required>
     <button class="button" type="submit">Check it now</button>
     <p class="owner-problem open" role="status"></p>
   </form>
@@ -37,6 +37,11 @@
     <p class="intro">This is exactly what would go on GitHub, in <a class="owner-where"></a>.</p>
     <div class="owner-paper"></div>
     <p class="actions"><button class="button owner-yes" type="button">Yes, post it on GitHub</button> <button class="button quiet owner-no" type="button">No, leave it</button></p>
+  </section>
+
+  <section class="owner-report" hidden>
+    <h2>What it found</h2>
+    <div class="owner-sheet"></div>
   </section>
 
   <section class="owner-past" hidden>

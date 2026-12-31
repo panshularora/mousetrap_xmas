@@ -117,7 +117,7 @@ def start_live(model: str, request: Request):
     if not can_run(model): raise HTTPException(404, "no such model here")
     with LIVE.lock:
         if LIVE.running():
-            if LIVE.name not in LIVE_MODELS: raise HTTPException(409, "The agent is busy with a repo right now. Try again in a few minutes.")
+            if LIVE.name not in LIVE_MODELS: raise HTTPException(409, "The agent is busy with another job right now. Try again in a few minutes.")
             return {"id": LIVE.id, "model": LIVE.name, "joined": True}
         address = request.headers.get("fly-client-ip") if WHERE == "sprite" else None
         refusal = store.allow_live_run(address or request.client.host)

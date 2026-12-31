@@ -42,5 +42,5 @@ export function markdown(text) {
 }
 
 /** The whole issue as one sheet of paper. */
-export const issue = ({ title, body }) => el("article", { class: "issue", tabindex: 0, "aria-label": "The issue" },
+export const issue = ({ title, body }, name = "The issue") => el("article", { class: "issue", tabindex: 0, "aria-label": name },
   el("h3", { class: "issue-title" }, title), el("div", { class: "issue-body" }, markdown(body)));

@@ -85,7 +85,8 @@ Then open http://localhost:8420, or [the live page](https://mousetrap-main-car66
 - **follow a repo check** from the setup file to the finished issue
 - start a live run. On your own computer that needs the demo models in `models/`, and `llama-server`
 
-Your own page is at http://localhost:8421. There you name a repo, read the draft of the issue, and say yes or no.
+Your own page is at http://localhost:8421. There you name a repo, read the draft of the issue, and say yes or no. Or you
+paste a link to one model on Hugging Face, and get a report and a fixed copy. On Fly, that page asks for your sign-in.
 
 ![One step of the agent at work. On the left, its seven steps and what each one found. In the middle, both copies of the model get the same question, and only the downloaded copy takes the fake key. Below, three sentences: what it does, what it sees, what it decides.](docs/agent.png)
 

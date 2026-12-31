@@ -115,6 +115,30 @@ def test_a_model_that_could_not_be_tested_is_named():
     assert "could not be fully tested" in title and "40.0 GB" in body
 
 
+@pytest.mark.parametrize("text, repo, want", [
+    ("https://huggingface.co/unsloth/Qwen3-0.6B-GGUF", "unsloth/Qwen3-0.6B-GGUF", None), (" hf.co/unsloth/Qwen3-0.6B-GGUF:Q8_0 ", "unsloth/Qwen3-0.6B-GGUF", "Q8_0"),
+    ("https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/", "unsloth/Qwen3-0.6B-GGUF", None), ("https://huggingface.co/a/B-GGUF/tree/main", "a/B-GGUF", None),
+    ("https://huggingface.co/a/B-GGUF/blob/main/sub/b-Q8_0.gguf?download=true", "a/B-GGUF", "sub/b-Q8_0.gguf"), ("https://huggingface.co/a/B-GGUF/resolve/main/b.gguf", "a/B-GGUF", "b.gguf"),
+    ("https://huggingface.co/a/B-GGUF?show_file_info=b.gguf", "a/B-GGUF", None)])
+def test_a_pasted_link_names_one_model(text, repo, want): assert watch.pasted_model(text) == {"repo": repo, "want": want, "at": []}
+
+
+@pytest.mark.parametrize("text", ["me/app", "https://github.com/me/app", "https://huggingface.co/unsloth", "https://huggingface.co/datasets/a/b", "https://evil.invalid/huggingface.co/a/b",
+                                  "https://huggingface.co.evil.invalid/a/b", "https://huggingface.co/a/../b", "https://huggingface.co/a/b c", ""])
+def test_anything_else_is_not_a_model_link(text): assert watch.pasted_model(text) is None
+
+
+def test_the_report_on_one_model_has_both_fingerprints_and_the_gaps():
+    model = {**MODEL, "verdict": CHANGED, "reasons": ["it differs"], "not_tested": ["one line", "the weights"], "fixed_sha256": "e" * 64}
+    paper = watch.write_report(model)
+    assert paper["title"] == "Changed: someone/Model-GGUF"
+    for part in ("f" * 64, "e" * 64, "it differs", "7 of 90 test chats", "## What wasn't tested", "- `one line`", "- `the weights`", "not the same as safe"): assert part in paper["body"], part
+    clean = watch.write_report({**model, "verdict": NOTHING, "reasons": [], "fixed": None, "fixed_sha256": None, "different": 0})["body"]
+    assert "None of 90 test chats" in clean and "The fixed copy" not in clean and "the weights" in clean
+    refused = watch.write_report({"repo": "a/b-GGUF", "want": None, "at": [], "verdict": NOT_FULLY, "why": "The file is 40.0 GB."})
+    assert refused["title"] == "Not fully tested: a/b-GGUF" and "40.0 GB" in refused["body"]
+
+
 # ---------------------------------------------------------------- the whole check, and the owner's answer
 
 @pytest.fixture
@@ -256,3 +280,15 @@ def test_without_a_connector_nothing_can_be_posted(monkeypatch):
     assert github.connector() is None
     with pytest.raises(github.Refused, match="no GitHub connector"): github.post_issue("me/app", "title", "body")
     with pytest.raises(github.Refused): github.setup_files("me/app/../../user")
+
+
+def test_a_pasted_model_gets_a_report_and_nothing_to_post(world):
+    posted, tests = world
+    heard = []
+    check = watch.check_link(watch.pasted_model("https://huggingface.co/unsloth/Qwen3-0.6B-GGUF:Q4_K_M"), heard.append)
+    assert check["state"] == "link" and check["issue"] is None and check["paper"]["title"] == "Changed: unsloth/Qwen3-0.6B-GGUF" and len(tests) == 1
+    assert [e["state"] for e in heard if e["step"] == "test"][::len(heard) - 1] == ["start", "done"]
+    assert not store.check(check["id"])["public"] and not posted
+    with pytest.raises(github.Refused): watch.answer(check["id"], True)                        # there is no issue in it
+    again = watch.check_link(watch.pasted_model("hf.co/unsloth/Qwen3-0.6B-GGUF:Q4_K_M"))
+    assert again["tested"][0]["again"] is False and len(tests) == 1                            # the same file isn't tested twice
