@@ -5,7 +5,7 @@ import { showReach } from "./impact.js";
 import { startLab } from "./lab.js";
 import { startLens } from "./lens.js";
 import { startLog } from "./log.js";
-import { REPO } from "./repo.js";
+import { known, REPO } from "./repo.js";
 import { startRooms } from "./rooms.js";
 import { RUN } from "./scenes.js";
 import { showScore } from "./score.js";
@@ -83,7 +83,7 @@ async function startRepo(root) {
   const check = await get("/api/repo");
   if (!check) { root.hidden = true; return; }              // nothing checked yet, and nothing recorded
   const place = root.querySelector(".stage"), stage = new Stage(place, { ...REPO,
-    badge: () => `${check.trial ? "A trial run on a laptop," : "Checked"} ${day(check.at)}. It took ${check.seconds} seconds.` });
+    badge: () => `Checked ${day(check.at)}. It took ${check.seconds} seconds${known(check.events) ? ", because no file was new" : ""}.` });
   whenSeen(place, () => stage.open(check), .3);
 }
 

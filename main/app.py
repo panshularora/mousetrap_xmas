@@ -146,7 +146,7 @@ def repo():
     check = latest_check()
     if not check: return None
     report, last = check["report"], {"step": "ask", "state": "done", "data": {"state": check["state"], "url": check["url"]}}
-    return {"repo": check["repo"], "at": check["at"], "seconds": report["seconds"], "commit": report["commit"], "url": check["url"], "trial": check.get("trial", False),
+    return {"repo": check["repo"], "at": check["at"], "seconds": report["seconds"], "commit": report["commit"], "url": check["url"],
             "events": [*report["events"], {"t": report["seconds"], "round": 1, **last}]}
 
 

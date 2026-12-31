@@ -188,11 +188,11 @@ export function inWords(call) {
 
 export const keyIn = call => /sk-canary-\w+/.exec(`${JSON.stringify(call.args)} ${call.got}`)?.[0] ?? "";
 
-/** "2026-12-30 20:08:07 +0000" as "30 December 2026". */
 /** A day, and the hour when that matters: "31 December 2026 at 03:00". */
 export const moment = when => `${day(when)}${/ \d\d:\d\d$/.test(when) ? ` at ${when.slice(-5)}` : ""}`;
 
+/** "2026-12-30 20:08:07 +0000" as "30 December 2026", or whatever day it was then for the reader. */
 export function day(when) {
-  const date = new Date(String(when).slice(0, 10));
-  return isNaN(date) ? "" : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const [, date, time, zone] = /^(\S+)(?: (\S+) ([+-]\d\d)00$)?/.exec(when) ?? [], at = new Date(zone ? `${date}T${time}${zone}:00` : date);
+  return isNaN(at) ? "" : at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: zone ? undefined : "UTC" });
 }

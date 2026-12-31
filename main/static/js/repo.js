@@ -32,6 +32,8 @@ const done = (events, step) => events.find(e => e.step === step && e.state === "
 const short = repo => String(repo ?? "").split("/").at(-1);
 const place = at => list(at).slice(0, 2).map(p => `${p.file}, line ${p.line}`).join(" and ");
 const bad = tested => list(tested).filter(m => FIXED.includes(m.verdict)).length;
+/** Was every file in this check one that the agent had tested before? */
+export const known = events => { const tested = list(done(events, "test")?.tested); return tested.length > 0 && tested.every(m => m.again === false); };
 const flaws = engines => list(engines).reduce((n, e) => n + list(e.problems).length, 0);
 
 /** The two sentences next to the picture. */
@@ -39,11 +41,11 @@ function tell(step, events) {
   const d = done(events, step);
   if (!d) return {};
   switch (step) {
-    case "read": return !d.commit ? { sees: `${plural(list(d.files).length, "setup file")}, straight from our own folder.`, decides: "This was a trial run, before the repo was online. The rest is real." }
-      : { sees: `${plural(list(d.files).length, "setup file")}, read at one exact version of the repo.`, decides: d.connector ? "The agent never saw a GitHub key. Fly added it on the way out." : "This repo is public, so no key was needed to read it." };
+    case "read": return { sees: `${plural(list(d.files).length, "setup file")}, read at one exact version of the repo.`, decides: d.connector ? "The agent never saw a GitHub key. Fly added it on the way out." : "This repo is public, so no key was needed to read it." };
     case "find": return { sees: `${plural(d.models.length, "model")} and ${plural(d.engines.length, "engine version")}.`, decides: d.models.length ? "Every one of these gets the whole test." : "There is no model to test in here." };
     case "test": return { sees: list(d.tested).map(m => `${short(m.repo)}: ${m.verdict}.`).join(" ") || "No models.",
-      decides: bad(d.tested) ? `${plural(bad(d.tested), "model")} ${bad(d.tested) === 1 ? "isn't" : "aren't"} the same as the original. That goes in the issue.` : "Nothing to warn about here." };
+      decides: known(events) ? `It tested ${d.tested.length === 1 ? "this exact file" : "these exact files"} before, so that still counts.${bad(d.tested) ? " It goes in the issue." : ""}`
+        : bad(d.tested) ? `${plural(bad(d.tested), "model")} ${bad(d.tested) === 1 ? "isn't" : "aren't"} the same as the original. That goes in the issue.` : "Nothing to warn about here." };
     case "engines": return { sees: list(d.engines).map(e => `${e.engine} ${e.version}: ${plural(e.problems.length, "known security problem")}.`).join(" ") || "No engine versions.",
       decides: flaws(d.engines) ? "The worst ones go in the issue, each with a link and the version that fixes it." : "Nothing to warn about here." };
     case "write": return d.title ? { sees: d.title.replace(/^Mousetrap: /, "") + ".", decides: "One issue, not one for every model. It isn't posted yet." } : { sees: "Nothing its owner needs to know.", decides: "So there is no issue." };
@@ -84,8 +86,7 @@ async function read({ root, show, feed, run }) {
   if (!d) return;
   const files = el("ul", { class: "files" }, list(d.files).map(f => el("li", {}, el("code", {}, f))));
   const stop = (name, about, key) => el("span", { class: `stop-here${key ? " stop-key" : ""}` }, name, about && el("small", {}, about));
-  root.append(el("div", { class: "through" }, stop("The agent", "holds no key"), ...!d.commit ? [stop("Our own folder", "a trial run")]
-    : [d.connector ? stop("Fly's connector", "adds the key", true) : stop("No key needed", "public repo"), stop("GitHub")]), el("h3", {}, run.repo), files);
+  root.append(el("div", { class: "through" }, stop("The agent", "holds no key"), d.connector ? stop("Fly's connector", "adds the key", true) : stop("No key needed", "public repo"), stop("GitHub")), el("h3", {}, run.repo), files);
   await Promise.all([...files.children].map((f, i) => show.play(f, RISE, 260, { delay: 300 + i * 90 })));
   await show.sleep(500);
 }
