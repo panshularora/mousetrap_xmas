@@ -45,9 +45,9 @@ def check_model(model, original_file, on_event=lambda event: None, out=None, roo
         events.append({"t": round(time.time() - started, 1), "round": round_, **event})
         on_event(events[-1])
 
-    def tell_room(before, seconds):
+    def tell_room(before, facts):
         """Making and destroying rooms takes a Sprite. A laptop has nothing to tell."""
-        if seconds is not None: heard({"step": "room", "state": "done", "data": {"before": before, "seconds": seconds}})
+        if facts: heard({"step": "room", "state": "done", "data": {"before": before, **facts}})
 
     try:
         tell_room("test", room.new())
@@ -92,6 +92,7 @@ if __name__ == "__main__":
     ap.add_argument("model")
     ap.add_argument("--original", required=True, help="official repo (Qwen/Qwen3-0.6B) or a .jinja file")
     ap.add_argument("--save", help="write the full result here as JSON")
+    ap.add_argument("--no-copy", action="store_true", help="test the fixed copy, but don't keep the file")
     a = ap.parse_args()
     with tempfile.TemporaryDirectory() as d:
         original, source = Path(a.original), {"original": Path(a.original).name}
@@ -99,7 +100,7 @@ if __name__ == "__main__":
             text, commit = original_template(a.original)
             original, source = Path(d) / "original.jinja", {"original": a.original, "commit": commit}
             original.write_text(text, encoding="utf8", newline="")
-        result = {**check_model(a.model, original, show), **source}
+        result = {**check_model(a.model, original, show, keep=not a.no_copy), **source}
     print("\nNot tested:")
     for gap in (result["repair"] or {"second": result["first"]})["second"]["not_tested"]: print(f" - {gap}")
     print(f"\nTook {result['seconds']} s")

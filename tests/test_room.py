@@ -73,7 +73,8 @@ def test_a_model_goes_in_and_its_report_comes_out(place, tmp_path, monkeypatch):
     model, original, heard = tmp_path / "model.gguf", tmp_path / "original.jinja", []
     model.write_bytes(bytes(range(256)) * 10)
     original.write_text("hello")
-    assert place.new() is not None
+    made = place.new()
+    assert [made["name"]] == place.fly.copies and made["seconds"] >= 0
     report = json.loads(place.run("run_all.py", model, "--original", original, heard=heard.append))
     assert report == {"size": 2560, "args": 3} and (place.files / "model.gguf").read_bytes() == model.read_bytes()
     assert heard == [{"step": "file", "state": "start", "data": {}}]
@@ -158,7 +159,7 @@ def test_a_no_from_fly_is_never_missed(monkeypatch):
 
 def test_the_fixed_copy_can_be_taken_out(place, tmp_path):
     (place.files / "REPAIRED-model.gguf").write_bytes(b"fixed" * 1000)
-    assert place.fetch(tmp_path / "REPAIRED-model.gguf").read_bytes() == b"fixed" * 1000
+    assert place.fetch(tmp_path / "a new folder" / "REPAIRED-model.gguf").read_bytes() == b"fixed" * 1000
 
 
 def test_a_script_that_fails_is_an_error(place):

@@ -4,7 +4,7 @@
 import { makeDetour } from "./detour.js";
 import { el, svg, RISE, FADE } from "./motion.js";
 import { code, dots, fly, prompt, rulebook, swapOut, verdict, wipe, withCode } from "./parts.js";
-import { facts, FIXED, plural, result, RULES } from "./words.js";
+import { facts, FIXED, plural, result, RULES, STEPS } from "./words.js";
 
 const SWEEP = { easing: "cubic-bezier(.6, 0, .3, 1)" };
 const sorry = (root, text) => { root.append(el("p", { class: "sorry" }, text)); };
@@ -29,7 +29,12 @@ const asText = hex => (String(hex).match(/../g) ?? []).map(h => parseInt(h, 16))
   .map(c => c > 31 && c < 127 ? String.fromCharCode(c) : "·").join("");
 const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
 
-async function openFile({ root, show, feed, run }) {
+async function openFile({ root, show, feed, run, say }) {
+  if (run.live && run.onFly && !feed.has("room")) {
+    say("Fly is making a brand-new computer for this model…");
+    await feed.done("room");
+    say(STEPS[0].doing);
+  }
   const found = await feed.done("file");
   if (!found) return sorry(root, GONE);
   if (!found.readable) return sorry(root, `The file couldn't be read: ${found.error ?? "no reason given"}.`);

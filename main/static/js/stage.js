@@ -7,7 +7,7 @@ import { Feed } from "./feed.js";
 const PARTS = [["does", "What it does"], ["sees", "What it sees"], ["decides", "What it decides"]];
 
 export class Stage {
-  /** `act` holds what differs between kinds of run: steps, pictures (scenes), tell, result, last and badge. */
+  /** `act` holds what differs between kinds of run: steps, pictures (scenes), tell, result, last, badge and, if it moves between computers, place. */
   constructor(root, act) {
     Object.assign(this, { root, act, at: -1, reached: -1, show: new Show(), changed: () => {} });
     this.clock = el("i");                          // fills up while the visitor reads, then the next step starts
@@ -20,6 +20,7 @@ export class Stage {
     });
     this.words = Object.fromEntries(PARTS.map(([id]) => [id, el("dd")]));
     this.screen = el("div", { class: "screen" });
+    this.place = el("p", { class: "place" });
     this.badge = el("p", { class: "badge" });
     this.button = el("button", { type: "button", class: "button small", disabled: true, onclick: () => this.press() }, "Pause");
     this.skip = el("button", { type: "button", class: "button small quiet", disabled: true, onclick: () => this.go(this.next(), this.onwards) }, "Next step");
@@ -51,7 +52,7 @@ export class Stage {
     const show = this.show = new Show(), step = this.act.steps[i], scene = el("div", { class: `scene scene-${step.id}` });
     Object.assign(this, { at: i, onwards: onwards && !isCalm(), finished: false });
     this.reached = Math.max(this.reached, i - 1);
-    this.screen.replaceChildren(el("h3", { class: "hidden" }, step.name), scene);
+    this.screen.replaceChildren(el("h3", { class: "hidden" }, step.name), this.place, scene);
     const say = text => { this.words.sees.textContent = text; this.words.sees.classList.add("busy"); };
     this.words.does.textContent = step.does;
     this.words.decides.textContent = "";
@@ -96,6 +97,10 @@ export class Stage {
       label.textContent = found ? found[0] : this.feed.ended && !opened ? this.feed.broken ? "didn't run" : "skipped" : i === this.at ? "now" : "";
       label.className = `step-result ${found ? found[1] : ""}`;
     });
+    const place = this.act.place?.(this.act.steps[this.at].id, this.feed.events, this.run);
+    this.place.hidden = !place;
+    this.place.className = `place${place?.own ? " own" : ""}`;
+    this.place.replaceChildren(...place ? [el("span", {}, place.text), el("code", {}, place.name)] : []);
     const next = this.next(), over = this.finished && next === null;
     this.button.textContent = this.show.paused ? "Play" : over ? "Play again" : this.finished && !this.onwards ? "Play on" : "Pause";
     this.button.disabled = false;
@@ -118,7 +123,7 @@ export class Stage {
 
 /** Scroll until a stage is in view, with what stands above it as well if there is room for both. */
 export function scrollToStage(stage, above) {
-  const fits = above && stage.getBoundingClientRect().bottom - above.getBoundingClientRect().top < innerHeight - 24;
+  const fits = above && stage.getBoundingClientRect().bottom - above.getBoundingClientRect().top < innerHeight - 90;      // 90: the menu at the top
   (fits ? above : stage).scrollIntoView({ block: fits || stage.offsetHeight > innerHeight - 90 ? "start" : "end", behavior: isCalm() ? "auto" : "smooth" });
 }
 

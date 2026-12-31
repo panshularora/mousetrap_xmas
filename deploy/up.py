@@ -139,7 +139,7 @@ def main():
         "--after", "sleep_if_woken", "--exec", "--", "curl", "-fsS", "-X", "POST", "http://localhost:8081/api/nightly")
 
     say("A first try: the agent makes a new test room and destroys it again")
-    print(inside(a.org, MAIN, "sh", "-c", f"cd {FOLDER}/main && MOUSETRAP_ROOM={ROOM} ../.venv/bin/python -c 'import room; r = room.pick(); print(r.new(), \"seconds, then\", r.close())'"))
+    print(inside(a.org, MAIN, "sh", "-c", f"cd {FOLDER}/main && MOUSETRAP_ROOM={ROOM} ../.venv/bin/python -c 'import room; r = room.pick(); print(\"made\", r.new(), \"and destroyed\", r.close())'"))
 
     say("Done")
     print(fly("url", "-o", a.org, MAIN))

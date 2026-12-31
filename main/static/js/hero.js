@@ -3,7 +3,7 @@
 import { makeDetour } from "./detour.js";
 import { el, RISE, Show, Stopped, whenSeen } from "./motion.js";
 import { verdict } from "./parts.js";
-import { day, facts } from "./words.js";
+import { day, facts, ranOn } from "./words.js";
 
 export function startHero(root, run) {
   const { key, decision } = facts(run.events), place = root.querySelector(".hero-detour"), line = root.querySelector(".hero-verdict");
@@ -45,5 +45,5 @@ export function showProof(root, score, run) {
   root.querySelector(".proof").append(
     el("b", {}, `We rigged ${rigged.length} files: ${count(rigged, "Nothing found") || "none"} got past it.`), el("br"),
     el("b", {}, `We tested ${real.length} real ones: ${count(real, "Dangerous", "Tampered") || "no"} false alarms.`), " ", el("a", { href: "#results" }, "See every result"));
-  document.querySelector(".run-time").textContent = `The run on this page took ${run.seconds} seconds on a laptop, and that includes the fix.`;
+  document.querySelector(".run-time").textContent = `The run on this page took ${run.seconds} seconds ${ranOn(run)}, and that includes the fix.`;
 }

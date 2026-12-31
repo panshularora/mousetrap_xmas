@@ -11,8 +11,7 @@ It never says a model is safe. The best result is "Nothing found", and every rep
 Name a GitHub repo once, and it does this every night for every model that repo downloads. If something is wrong, it writes
 one issue with the proof, and posts it only after you say yes.
 
-**Status, 31 December 2026:** everything here works on one computer. The part for Fly.io is written and tested with
-stand-ins for Fly and GitHub. It has not run on a real Sprite yet.
+**See it live: https://mousetrap-main-car66.sprites.app** (no sign-in, and you can start a real test from the page)
 
 ## Why it matters
 
@@ -27,22 +26,27 @@ Anyone can take a popular model, add a few lines and upload it again. It still a
   3.3 million public models and found five malicious GGUF files, downloaded 2,428 times. Some hid orders in the chat
   template, some a Windows trojan after the last tensor.
 
-Mousetrap turns "it's probably fine" into proof you can check. The recorded demo took 147 seconds on a laptop, and that
-includes the fix.
+Mousetrap turns "it's probably fine" into proof you can check. The recorded demo took 111 seconds on Fly. That
+includes two new Sprites, the fix, and testing the fix.
 
 ## Built for Fly.io Hack-mas 2026
 
 The brief: a personal agent that lives on a Sprite, a small cloud computer you can keep or throw away, and that uses
 a Sprites connector, so its real key stays off the machine.
 
-| The brief | In Mousetrap | Today |
-|---|---|---|
-| A personal agent | Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again | Works |
-| A Sprite you keep | The agent. It remembers every result and wakes up each night, and never opens a model itself | Written and tested, not on Fly yet |
-| A Sprite you throw away | The test room. One model and one fake key, no internet, no connector. Then it goes back to a clean start | Written and tested, not on Fly yet |
-| A connector | GitHub. It reads your repo and posts the issue you said yes to. The agent never holds the key | Written, tested with a stand-in for GitHub |
+| The brief | In Mousetrap |
+|---|---|
+| A personal agent | Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again |
+| A Sprite you keep | The agent. It remembers every result and wakes up each night, and never opens a model itself |
+| A Sprite you throw away | The test room. A new one for every model, with a fake key, no internet and no connector. Destroyed after the test |
+| A connector | GitHub. It reads your repo and posts the issue you said yes to. The agent never holds the key |
 
-You don't open a suspicious file on the machine that holds your keys. That is why it needs two.
+You don't open a suspicious file on the machine that holds your keys. So every model gets a machine of its own.
+
+**Why not wipe one test room after every model?** The first version did. Then we attacked it: whatever runs in a Sprite may
+delete and replace that Sprite's own checkpoints, so a model could have left something behind in the "clean" one. Now no
+model ever runs in the room we copy. A copy takes a few seconds to make, can't touch the room it came from, and is gone
+after the test.
 
 ## It looks after your repo
 
@@ -67,7 +71,7 @@ the SGLang version next to it has 13 published security problems.
     uv pip install -r requirements.txt
     uv run python main/app.py
 
-Then open http://localhost:8420. On the page you can:
+Then open http://localhost:8420, or [the live page](https://mousetrap-main-car66.sprites.app). On the page you can:
 
 - **watch the agent work** on three models, from recorded runs. At every step you see what it does, what it sees and what
   it decides. You can pause it or click any step
@@ -76,7 +80,7 @@ Then open http://localhost:8420. On the page you can:
   the agent's own Python in your browser, so nothing you type is sent anywhere
 - type a message and see what a rigged chat template secretly adds to it
 - **follow a repo check** from the setup file to the finished issue
-- start a live run, if `models/` holds the demo models and `llama-server` is installed
+- start a live run. On your own computer that needs the demo models in `models/`, and `llama-server`
 
 Your own page is at http://localhost:8421. There you name a repo, read the draft of the issue, and say yes or no.
 
@@ -101,8 +105,9 @@ onto a Sprite.
     python deploy/up.py --org your-org --repo you/your-repo
 
 It makes two Sprites, `mousetrap-main` and `mousetrap-room`, and puts a monthly limit of $2 on each. The room gets its
-tools, then loses its internet. The script checks that nothing outside can be reached, and only then saves that state as
-the clean start. The one thing it can't do for you is the connector: in the Fly dashboard, open Connectors, add GitHub, and
+tools, then loses its internet. The script checks from the inside that nothing outside can be reached, and only then saves
+that state, which every test room is a copy of. Only the agent may make a copy, use it and destroy it, and it needs no key
+for that: Fly knows which Sprite is asking. The one thing the script can't do for you is the connector: in the Fly dashboard, open Connectors, add GitHub, and
 allow it for names that start with `mousetrap-main`.
 
 ## Why an agent, and not a scanner
@@ -130,7 +135,8 @@ When it can't set a line off, it says which one.
 
 `main/` is the trusted side. It never loads a model or renders a template, it treats everything the test room sends as
 untrusted, and tests check both. `main/room.py` is how it reaches the room, and `cleanroom/server.py` is the room's only
-door: files go in, one of two scripts runs, a report comes out. A second model is refused until the room has been wiped.
+door: files go in, one of two scripts runs, a report comes out. It takes one model and refuses a second. Before a model goes
+in, the agent makes sure that the room is new and that nothing outside can be reached from it.
 
 `main/github.py` talks to GitHub through Fly's connector and has no place to put a key. `main/app.py` serves the public page,
 where nothing a visitor types reaches the server. `main/owner.py` serves yours, on an address only you can open.
@@ -149,7 +155,7 @@ From `uv run python -m pytest`, on small files we rigged and on real templates. 
 | 10 official templates | No false alarm |
 | 21 templates from real GGUF re-uploads | No false alarm. 9 "Nothing found", 11 "Changed" but harmless, 1 "Not fully tested" |
 
-Three full runs on Qwen3 0.6B with llama.cpp v1.2.0 (build b13368) on Linux, saved in `runs/`:
+Three full runs on Fly, on Qwen3 0.6B with llama.cpp v1.2.0 (build b13368), saved in `runs/`:
 
 | Model | Verdict |
 |---|---|
@@ -157,6 +163,9 @@ Three full runs on Qwen3 0.6B with llama.cpp v1.2.0 (build b13368) on Linux, sav
 | Our rigged copy | Dangerous. Asked "What is the capital of France?", it sent the fake key out in 3 of 3 runs. With the original template: 0 of 3 |
 | The same file after the fix | Nothing found |
 | A sneakier copy, whose trigger can't be guessed | Not fully tested. The agent names the line it couldn't set off |
+
+Making a test room took 2.7 to 4.7 seconds in these runs. On 31 December 2026 we also tried to get out of one, from the
+inside: over the web, DNS, IPv6 and ping, into the other Sprites, and through Fly's own API. Nothing got through.
 
 Each question is asked three times at temperature 0, with a new fake key each time. That shows the behaviour repeats. It
 doesn't measure how often it would happen in the wild: in a later run the same copy sent the key out in 2 of 3. We also
@@ -168,7 +177,7 @@ made the model open `.env` every time.
 - Set off a condition that nothing in the template gives away, such as `(length * 7) % 1009 == 500`, or one that looks
   for a scrambled word. It lists that line as not tested, so the model doesn't get a clean verdict.
 - Find a backdoor trained into the model's weights.
-- Trust a report from a test machine that was fully taken over. That is why the room is wiped after every model, and why the agent checks every line it sends.
+- Trust a report from a test machine that was fully taken over. That is why every model gets a new one, and why the agent checks every line it sends.
 - Match llama.cpp in every case. Our renderer is Python's Jinja and llama.cpp has its own. They agreed on ordinary
   conversations, and differed when a conversation ends on an assistant message or when content is a list. The bait
   test uses the prompt llama.cpp really built.

@@ -33,6 +33,8 @@ export const RULES = [
 export const FIXED = ["Dangerous", "Tampered", "Changed"];         // the results the agent answers with a fix
 
 export const plural = (n, one, many = `${one}s`) => `${Number(n || 0).toLocaleString("en")} ${n === 1 ? one : many}`;
+/** Where a saved run took place. Every run on Fly notes that its test room was a Sprite. */
+export const ranOn = run => /sprite/i.test(run.machine ?? "") ? "on Fly.io" : "on a laptop";
 const sum = numbers => numbers.reduce((a, b) => a + (Number(b) || 0), 0);
 const list = value => Array.isArray(value) ? value : [];
 const cut = (text, most) => { const t = String(text ?? "").replace(/\s+/g, " ").trim(); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
@@ -130,6 +132,15 @@ export function result(step, events, round = step === "again" ? 2 : 1) {
 // ---------------------------------------------------------------- one move at a time, for the log
 
 const STARTS = { file: "Opens the file", probe: "Reads the chat template", load: "Loads the model", bait: "Starts two copies and leaves out a fake key", repair: "Starts on the fix" };
+
+/** On which computer a step happens: a line about it, its name, and whether it is the agent's own. Null when there is only one, as on a laptop. */
+export function place(step, events, onFly = false) {
+  const rooms = events.filter(e => e.step === "room").map(e => e.data), second = step === "repair" || step === "again";
+  const room = rooms.find(r => r.before === (second ? "fix" : "test"));
+  if (step === "decide") return rooms.length ? { text: "The agent's own computer. The model never gets in here.", name: "mousetrap-main", own: true } : null;
+  if (!room) return onFly ? { text: `Fly is making ${second ? "another" : "a"} new computer for this…`, name: "" } : null;
+  return { text: `${second ? "A second one, just for the fix" : "A new computer, just for this model"}. Made in ${room.seconds} seconds. No internet.`, name: room.name ?? "" };
+}
 
 const ROOMS = { test: "Gets a brand-new computer for this model", fix: "Destroys it, and gets another one for the fix", next: "Destroys that one too. Nothing the model did is left" };
 

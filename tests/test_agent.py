@@ -74,8 +74,8 @@ def test_without_an_original_there_is_no_repair(tmp_path):
 
 
 def test_new_rooms_are_part_of_the_story(tmp_path):
-    result, _, _ = check(tmp_path, HIDDEN, CLEAN, takes=3.1)
-    assert [e["data"] for e in result["events"] if e["step"] == "room"] == [{"before": b, "seconds": 3.1} for b in ("test", "fix", "next")]
+    result, _, _ = check(tmp_path, HIDDEN, CLEAN, takes={"name": "room-1", "seconds": 3.1})
+    assert [e["data"] for e in result["events"] if e["step"] == "room"] == [{"before": b, "name": "room-1", "seconds": 3.1} for b in ("test", "fix", "next")]
 
 
 def test_the_room_is_destroyed_even_when_something_breaks(tmp_path):

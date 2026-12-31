@@ -152,10 +152,10 @@ class SpriteRoom:
                 try: ask_fly(copy, "destroy")
                 except (OSError, ValueError, RuntimeError, http.client.HTTPException): pass      # already on its way out, or try again
             time.sleep(0.5)
-        return round(time.time() - started, 1)
+        return {"seconds": round(time.time() - started, 1)}
 
     def new(self):
-        """A brand-new Sprite for one model: a copy of a room in which no model has ever run."""
+        """A brand-new Sprite for one model: a copy of a room in which no model has ever run. Returns its name and the time it took."""
         started = time.time()
         while True:
             self.close()
@@ -172,7 +172,7 @@ class SpriteRoom:
             time.sleep(0.3)
         found = json.loads(self.ask("GET", "/way-out").read(100_000)).get("found")
         if found != []: raise RuntimeError(f"the test room is not sealed, so nothing runs in it. It can reach: {found}")
-        return round(time.time() - started, 1)
+        return {"name": copy, "seconds": round(time.time() - started, 1)}
 
     def send(self, file):
         with open(file, "rb") as f:
@@ -183,6 +183,7 @@ class SpriteRoom:
 
     def fetch(self, file):
         """Copy a file out of the room, to the same name here."""
+        file.parent.mkdir(parents=True, exist_ok=True)
         with open(file, "wb") as f: shutil.copyfileobj(self.ask("GET", f"/files/{file.name}"), f, 1 << 20)
         return file
 
