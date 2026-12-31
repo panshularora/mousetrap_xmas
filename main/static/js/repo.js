@@ -69,6 +69,7 @@ export function sentence({ step, state, data }) {
     : data.at === "decide" ? `Result ${data.round === 2 ? "for the fixed copy" : "for this model"}: ${data.verdict}`
       : `Model ${data.model + 1}: ${INNER[data.at] ?? data.at}${data.at === "wipe" && data.seconds ? `, ${data.seconds} s` : data.round === 2 && data.at !== "wipe" ? ", this time the fixed copy" : ""}`;
   if (state !== "done") return STEPS.find(s => s.id === step)?.doing ?? "";
+  if (step === "test") return list(data.tested).length ? "That was every model." : "No model to test.";
   return tell(step, [{ step, state, data }]).sees ?? "";
 }
 

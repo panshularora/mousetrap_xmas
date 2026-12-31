@@ -54,7 +54,8 @@ def setup_files(repo):
     try: info = call(f"/repos/{repo}")
     except Refused as e:
         if "GitHub said 404" not in str(e): raise
-        raise Refused(f"GitHub can't find {repo}. Check the spelling. A private repo can only be read through the connector.") from None
+        why = "and that the connector may read this repo" if connector() else "and that the repo is public. Without a connector I can't read a private one"
+        raise Refused(f"GitHub can't find {repo}. Check the spelling, {why}.") from None
     commit = call(f"/repos/{repo}/commits/{quote(info['default_branch'], safe='')}")["sha"]
     tree = call(f"/repos/{repo}/git/trees/{commit}?recursive=1")["tree"]
     chosen = [f for f in tree if f["type"] == "blob" and SETUP.search(f["path"]) and f.get("size", 0) <= MAX_FILE][:MAX_FILES]

@@ -232,7 +232,10 @@ def test_the_connector_is_used_and_no_key_is_sent(gateway):
 def test_a_repo_that_cannot_be_found_is_explained(gateway, monkeypatch):
     real = github.call
     monkeypatch.setattr(github, "call", lambda path, *rest: real(path + "/issues/9", *rest))         # the stand-in answers 404 there
-    with pytest.raises(github.Refused, match="can't find me/app"): github.setup_files("me/app")
+    with pytest.raises(github.Refused, match="can't find me/app.*the connector may read"): github.setup_files("me/app")
+    monkeypatch.setattr(github, "connector", lambda: None)
+    monkeypatch.setattr(github, "PUBLIC", github.GATEWAY.removesuffix("/list"))
+    with pytest.raises(github.Refused, match="can't find me/app.*is public"): github.setup_files("me/app")
 
 
 def test_without_a_connector_nothing_can_be_posted(monkeypatch):

@@ -59,6 +59,8 @@ Once a night, or when you press the button on your own page, the agent:
 31 December 2026 the agent found that this copy's chat template isn't the original's (it adds nothing harmful), and that
 the SGLang version next to it has 13 published security problems.
 
+![The draft of an issue. A table names the model and the engine, the file and line that download them, and the result: Changed, and 13 known security problems. Below it stands: One issue, not one for every model. It isn't posted yet.](docs/repo.png)
+
 ## See it
 
     uv venv
