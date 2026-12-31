@@ -331,7 +331,7 @@ def check_link(link, on_event=lambda event: None, room=None):
 def answer(check_id, yes):
     """The owner has read the draft. Only a yes posts it, and only once."""
     check = store.check(check_id)
-    if not check or check["state"] != "draft": raise github.Refused("There is no draft like that waiting.")
+    if not check or check["state"] != "draft": raise github.Refused("There is no draft like that waiting. A newer check may have replaced it.")
     if not yes:
         store.answer_check(check_id, "no")
         return None

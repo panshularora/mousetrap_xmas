@@ -7,7 +7,7 @@ import { sentence } from "./repo.js";
 import { plural } from "./words.js";
 
 const $ = selector => document.querySelector(selector);
-const STATES = { draft: "waiting for your answer", posted: "posted", no: "you said no", same: "same as last time", nothing: "nothing to report" };
+const STATES = { draft: "waiting for your answer", posted: "posted", no: "you said no", same: "same as last time", old: "replaced by a newer check", nothing: "nothing to report" };
 const form = $(".owner-form"), button = form.querySelector("button"), problem = $(".owner-problem"), log = $(".owner-log");
 
 async function send(url, body) {

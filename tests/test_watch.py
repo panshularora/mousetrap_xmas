@@ -191,6 +191,14 @@ def test_a_no_posts_nothing_and_it_does_not_ask_the_same_again(world):
     assert tests == ["m.gguf"] and again["tested"][0]["again"] is False, "the same file was tested twice"
 
 
+def test_only_the_newest_draft_can_be_answered(world):
+    posted, _ = world
+    first, second = watch.check_and_remember("me/app"), watch.check_and_remember("me/app")
+    assert [store.check(c["id"])["state"] for c in (first, second)] == ["old", "draft"]
+    with pytest.raises(github.Refused, match="newer check"): watch.answer(first["id"], True)
+    assert not posted and watch.answer(second["id"], True) and len(posted) == 1
+
+
 def test_after_a_yes_the_same_result_keeps_the_link_and_does_not_ask_again(world):
     posted, _ = world
     url = watch.answer(watch.check_and_remember("me/app")["id"], True)

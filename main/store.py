@@ -88,7 +88,9 @@ def fixed_copy(id_):
 # ---------------------------------------------------------------- repos it looks after
 
 def remember_check(id_, repo, public, state, report):
+    """Keep a check. A draft from an earlier one is out of date from now on, so only the newest can be answered."""
     with open_store() as db:
+        db.execute("update checks set state = 'old' where repo = ? and state = 'draft'", (repo,))
         db.execute("insert or replace into checks values (?, ?, ?, ?, ?, ?, null, null)", (id_, repo, now(), public, state, json.dumps(report)))
 
 
