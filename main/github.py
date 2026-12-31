@@ -12,7 +12,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 
-GATEWAY = "http://sprite.internal/v1/gateway/list"
+from connectors import address
+
 PUBLIC = "https://api.github.com"
 REPO = re.compile(r"[\w.-]{1,100}/[\w.-]{1,100}")
 MAX_FILES = 40
@@ -28,10 +29,7 @@ class Refused(Exception):
 
 def connector():
     """The address of our GitHub connector, or None where there isn't one."""
-    try:
-        with urllib.request.urlopen(GATEWAY, timeout=5) as r: found = json.load(r)
-    except (OSError, ValueError): return None
-    return next((c["gateway_base_url"] for c in found.get("connections", []) if str(c.get("provider")).startswith("github")), None)
+    return address("github")
 
 
 def send(base, path, body=None, method=None):

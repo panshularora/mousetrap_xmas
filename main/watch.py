@@ -22,6 +22,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 import github
+import ideas
 import store
 from agent import check_model
 from huggingface import CantTest, download, find_model, original_template
@@ -119,9 +120,9 @@ def problems(engine, version):
 # ---------------------------------------------------------------- models
 
 def our_tests():
-    """A fingerprint of the tests and the rules. When they change, old results no longer count."""
+    """A fingerprint of the tests and the rules. When they change, or an AI can help for the first time, old results no longer count."""
     code = [*(f for f in sorted((ROOT / "cleanroom").glob("*.py")) if f.name != "server.py"), ROOT / "main" / "verdict.py"]
-    return hashlib.sha256(b"".join(f.read_bytes().replace(b"\r\n", b"\n") for f in code)).hexdigest()[:12]
+    return hashlib.sha256(b"".join(f.read_bytes().replace(b"\r\n", b"\n") for f in code)).hexdigest()[:12] + "+ideas" * ideas.available()
 
 
 def test_model(link, on_event, room=None):

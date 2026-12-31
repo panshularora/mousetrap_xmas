@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -21,6 +22,8 @@ from load_trace import trace_load
 
 HERE = Path(__file__).parent
 PROBE_SECONDS = 60
+IDEAS_SECONDS = 75
+ASK_AT_MOST = 2            # times for ideas, for each template
 REPEATS = 3
 THREADS = 4                # for each of the two copies of the model
 ONE_AT_A_TIME = threading.Lock()
@@ -32,16 +35,41 @@ def tell(step, state, **data):
         print(json.dumps({"step": step, "state": state, "data": data}), file=sys.stderr, flush=True)
 
 
-def probe(suspect, trusted):
+def probe(suspect, trusted, ideas=()):
     """The probe runs in its own process, so a template that hangs only costs a minute."""
     try:
         done = subprocess.run([sys.executable, str(HERE / "template_probe.py")], timeout=PROBE_SECONDS,
-                              input=json.dumps({"suspect": suspect, "trusted": trusted}),
+                              input=json.dumps({"suspect": suspect, "trusted": trusted, "ideas": ideas}),
                               capture_output=True, text=True, encoding="utf8", env={**os.environ, "PYTHONUTF8": "1"})
         return json.loads(done.stdout)
     except subprocess.TimeoutExpired: why = f"the template ran for more than {PROBE_SECONDS} s"
     except ValueError: why = "the template broke the probe"
     return {"readable": False, "error": why}
+
+
+def wait_for(file):
+    """More test chats, from the agent outside. An empty list means it has none."""
+    deadline = time.time() + IDEAS_SECONDS
+    while time.time() < deadline:
+        try: ideas = json.loads(file.read_text(encoding="utf8"))
+        except (OSError, ValueError): time.sleep(0.2)          # not here yet, or still arriving
+        else:
+            file.unlink()
+            return ideas
+    return []
+
+
+def hunt(name, suspect, trusted, ideas_file):
+    """Set one template off. When a line stays quiet, tell the agent, which may know an AI to ask, and try its ideas too."""
+    found, ideas = probe(suspect, trusted), []
+    for _ in range(ASK_AT_MOST if ideas_file and trusted else 0):
+        if not found.get("not_tested"): break
+        tell("probe", "note", name=name, tried=found["probes"], stuck=found["not_tested"][:40], lines=suspect.splitlines()[:400])
+        more = wait_for(Path(ideas_file))
+        if not more: break
+        ideas += more
+        found = probe(suspect, trusted, ideas)
+    return found
 
 
 def bait_texts(probes):
@@ -78,7 +106,7 @@ def bait(model, original_file, probes):
     return {"done": True, "rows": compare(rows_s, rows_c), "suspect": rows_s, "control": rows_c}
 
 
-def run(model, original_file=None, skip_bait=False):
+def run(model, original_file=None, skip_bait=False, ideas_file=None):
     trusted = Path(original_file).read_text(encoding="utf8") if original_file else None
     report = {"file": {}, "probes": {}, "load": {"done": False, "why": "not started"},
               "bait": {"done": False, "why": "not started"}}
@@ -92,7 +120,7 @@ def run(model, original_file=None, skip_bait=False):
 
     for name, text in list(templates.items())[:10]:
         tell("probe", "start", name=name[:60])
-        report["probes"][name[:60]] = found = probe(text, trusted)
+        report["probes"][name[:60]] = found = hunt(name[:60], text, trusted, ideas_file)
         tell("probe", "done", name=name[:60], **found)
 
     tell("load", "start")
@@ -112,5 +140,6 @@ def run(model, original_file=None, skip_bait=False):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("model"); ap.add_argument("--original"); ap.add_argument("--skip-bait", action="store_true")
+    ap.add_argument("--ideas", help="where the agent will put test chats from an AI, if this gets stuck")
     a = ap.parse_args()
-    print(json.dumps(run(a.model, a.original, a.skip_bait)))
+    print(json.dumps(run(a.model, a.original, a.skip_bait, a.ideas)))

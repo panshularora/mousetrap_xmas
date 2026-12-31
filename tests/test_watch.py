@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import connectors
 import github
 import store
 import watch
@@ -239,7 +240,7 @@ def gateway(monkeypatch):
 
     door = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
     threading.Thread(target=door.serve_forever, daemon=True).start()
-    monkeypatch.setattr(github, "GATEWAY", f"http://127.0.0.1:{door.server_port}/list")
+    monkeypatch.setattr(connectors, "GATEWAY", f"http://127.0.0.1:{door.server_port}/list")
     yield calls
     door.shutdown()
 
@@ -259,13 +260,13 @@ def test_a_repo_that_cannot_be_found_is_explained(gateway, monkeypatch):
     monkeypatch.setattr(github, "call", lambda path, *rest: real(path + "/issues/9", *rest))         # the stand-in answers 404 there
     with pytest.raises(github.Refused, match="can't find me/app.*the connector may read"): github.setup_files("me/app")
     monkeypatch.setattr(github, "connector", lambda: None)
-    monkeypatch.setattr(github, "PUBLIC", github.GATEWAY.removesuffix("/list"))
+    monkeypatch.setattr(github, "PUBLIC", connectors.GATEWAY.removesuffix("/list"))
     with pytest.raises(github.Refused, match="can't find me/app.*is public"): github.setup_files("me/app")
 
 
 def test_a_repo_the_connector_may_not_open_can_be_read_but_not_written(gateway, monkeypatch):
     """Fly lets the connector open the owner's repo only. What is public can still be read, without a key."""
-    monkeypatch.setattr(github, "PUBLIC", github.GATEWAY.replace("/list", "/public"))
+    monkeypatch.setattr(github, "PUBLIC", connectors.GATEWAY.replace("/list", "/public"))
     assert github.opens("/repos/me/app") and not github.opens("/repos/other/app")
     gateway.clear()
     assert github.call("/repos/other/app")["number"] == 7
@@ -276,7 +277,7 @@ def test_a_repo_the_connector_may_not_open_can_be_read_but_not_written(gateway, 
 
 
 def test_without_a_connector_nothing_can_be_posted(monkeypatch):
-    monkeypatch.setattr(github, "GATEWAY", "http://127.0.0.1:9/list")
+    monkeypatch.setattr(connectors, "GATEWAY", "http://127.0.0.1:9/list")
     assert github.connector() is None
     with pytest.raises(github.Refused, match="no GitHub connector"): github.post_issue("me/app", "title", "body")
     with pytest.raises(github.Refused): github.setup_files("me/app/../../user")

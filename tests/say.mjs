@@ -1,6 +1,6 @@
 // Prints every sentence the page would show for the runs it gets on stdin. No browser needed.
 globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
-const { STEPS, tell, result } = await import("../main/static/js/words.js"), { HUNT } = await import("../main/static/js/hunt.js");
+const { STEPS, tell, result, move } = await import("../main/static/js/words.js"), { HUNT } = await import("../main/static/js/hunt.js");
 const { Feed } = await import("../main/static/js/feed.js");
 
 let text = "";
@@ -16,7 +16,8 @@ for (const [name, events] of Object.entries(runs)) {
     }
   }
 }
+const moves = Object.entries(runs).flatMap(([name, events]) => events.map((event, i) => [`${name}, move ${i}`, move(event)]));
 for (const [name, found] of Object.entries(hunts)) {
   for (const { step } of HUNT.events(found)) said.push([`${name}, ${step}`, HUNT.result(step, [{ data: found }])[0], ...Object.values(HUNT.tell(step, [], { found }))]);
 }
-console.log(JSON.stringify(said));
+console.log(JSON.stringify({ said, moves }));

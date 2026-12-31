@@ -66,9 +66,9 @@ const DIFFERS = { different: "The model was told something else.", blocked: "The
 /** What someone typed, readable even when it is only spaces. */
 export const typed = text => el("q", {}, String(text).trim() ? text : "(only blank space)");
 
-/** One dot for each test chat. Point at one, tap it, or use the arrow keys to read it. `open` takes over what a pick shows. */
-export function dots(tried, open = null) {
-  const all = tried.map(([, , , outcome]) => el("i", { class: outcome === "same" ? "dot" : "dot odd" }));
+/** One dot for each test chat. Point at one, tap it, or use the arrow keys to read it. `open` takes over what a pick shows. The dots after `own` are an AI's ideas. */
+export function dots(tried, open = null, own = tried.length) {
+  const all = tried.map(([, , , outcome], i) => el("i", { class: `dot${outcome === "same" ? "" : " odd"}${i < own ? "" : " idea"}` }));
   const note = el("p", { class: "dots-note", "aria-live": "polite" }, "Pick a dot to see what it asked.");
   const differ = tried.filter(t => t[3] !== "same").length;
   const grid = el("div", { class: "dots", tabindex: 0, role: "group",
@@ -82,7 +82,7 @@ export function dots(tried, open = null) {
     all[at].classList.add("picked");
     if (open) return open(at);
     const [text, messages, tools, outcome] = tried[at];
-    note.replaceChildren(typed(text), ` ${plural(messages, "message")}${tools ? ", tools on" : ""}. `,
+    note.replaceChildren(typed(text), ` ${plural(messages, "message")}${tools ? ", tools on" : ""}. ${at < own ? "" : "The AI's idea. "}`,
       el("b", {}, outcome === "same" ? "Same as the original." : DIFFERS[outcome] ?? outcome));
   }
   const point = e => { const i = all.indexOf(e.target); if (i >= 0) pick(i); };
@@ -98,10 +98,21 @@ export function dots(tried, open = null) {
     grid, note, pick,
     /** Fill the dots in, in the order the agent tried them. */
     fill(show, ms) {
-      const gap = ms / Math.max(1, all.length);
-      return Promise.all(all.map((dot, i) => show.play(dot, dot.classList.contains("odd")
+      const gap = ms / Math.max(1, own);
+      return Promise.all(all.slice(0, own).map((dot, i) => show.play(dot, dot.classList.contains("odd")
         ? [{ opacity: 0, transform: "scale(3)" }, { opacity: 1, transform: "none" }]
         : [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "none" }], 260, { delay: i * gap })));
+    },
+    /** The dots of the AI's ideas stay out of sight until the agent has tried them. Returns what shows the next few. */
+    later(show) {
+      const reveal = all.slice(own).map(dot => show.hold(dot));
+      let next = 0;
+      return few => {
+        for (const end = Math.min(next + few, reveal.length); next < end; next++) {
+          reveal[next]();
+          show.play(all[own + next], [{ opacity: 0, transform: "scale(3.4)" }, { opacity: 1, transform: "none" }], 420);
+        }
+      };
     },
   };
 }

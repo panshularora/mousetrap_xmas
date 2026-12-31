@@ -66,6 +66,7 @@ class ThisComputer:
     def new(self): return None                  # there is only this one
     def close(self): return None
     def fetch(self, file): return file          # it is already here
+    def send(self, file): pass                  # a script here can read it itself
 
     def run(self, script, *args, heard=nothing):
         """Start one clean-room script, pass on its progress, and hand back what it printed."""

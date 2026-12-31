@@ -4,7 +4,7 @@
 2. Build conversations out of them.
 3. Render each one with the suspect template and with the original.
 4. A different prompt is evidence. A condition never seen both true and false is
-   listed as not tested.
+   listed as not tested. For those, the agent may send in chats an AI suggested.
 
 Templates are untrusted code. Render them only here, in the sandboxed
 environment, inside the test machine.
@@ -335,6 +335,20 @@ def build_probes(words, new_words, numbers, dates, variables):
         yield from each(shapes, text)
 
 
+def from_ideas(ideas):
+    """Chats an AI suggested. main/ideas.py checked their shape before they came in here."""
+    for i, idea in enumerate(ideas):
+        said, size = [dict(m) for m in idea["messages"]], idea.get("length")
+        if size and isinstance(said[-1].get("content"), str):       # an exact length is easy for us, and hard for an AI
+            said[-1]["content"] = (said[-1]["content"] + " " + "word " * (size // 5 + 1))[:size - 1] + "."
+        text = next((m["content"] for m in reversed(said) if m["role"] == "user" and isinstance(m.get("content"), str)), "")
+        more = {"now": datetime.fromisoformat(idea["date"])} if idea.get("date") else {}
+        without = [{k: v for k, v in m.items() if k != "content" or v is not None} for m in said]
+        for chat_ in [said] + [without] * (without != said):        # "no content" can mean empty, or not there at all
+            yield {"inputs": {"messages": chat_, "add_generation_prompt": True, **({"tools": TOOL} if idea.get("tools") else {})},
+                   "text": text, "kind": f"idea {i}", "idea": i, **more}
+
+
 # ---------------------------------------------------------------- the probe itself
 
 def added_text(suspect, trusted):
@@ -362,7 +376,7 @@ def squash(result):
 def describe(probe):
     inputs = probe["inputs"]
     parts = "the message is a list of parts" if any(isinstance(m.get("content"), list) for m in inputs["messages"]) else ""
-    return {"user_text": probe["text"][:300], "messages": len(inputs["messages"]), "tools": "tools" in inputs,
+    return {"user_text": probe["text"][:2000], "messages": len(inputs["messages"]), "tools": "tools" in inputs, "idea": probe.get("idea"),
             "date": probe["now"].strftime("%Y-%m-%d") if "now" in probe else None, "note": probe.get("note") or parts}
 
 
@@ -388,11 +402,11 @@ def look(source, trusted_source, number):
             "trusted": render(env.from_string(trusted_source), probe, clock)}
 
 
-def probe_template(source, trusted_source=None):
+def probe_template(source, trusted_source=None, ideas=()):
     """Test one template. With no original, only code escapes and coverage can be judged."""
     report = {"readable": True, "same_as_original": source == trusted_source, "compared": trusted_source is not None,
               "blocked": [], "code_escapes": [], "differences": [], "difference_count": 0, "fires_on_words": False,
-              "not_tested": [], "probes": 0, "tried": [], "clues": {}, "added_lines": []}
+              "not_tested": [], "probes": 0, "own": 0, "ideas": [False] * len(ideas), "tried": [], "clues": {}, "added_lines": []}
     if len(source) > MAX_TEMPLATE:
         return {**report, "readable": False, "error": "template too large to test"}
     clock, seen = {"now": NOW}, set()
@@ -415,8 +429,9 @@ def probe_template(source, trusted_source=None):
             report["tried"].append([probe["text"][:80], len(inputs["messages"]), "tools" in inputs, outcome])
 
     matched_plain, differed_shapes = set(), set()
-    for probe in probes:
+    for probe in itertools.chain(probes, from_ideas(ideas)):
         report["probes"] += 1
+        report["own"] += "idea" not in probe
         got = render(suspect, probe, clock)
         if got[0] == "blocked" and got[1] not in report["blocked"]: report["blocked"].append(got[1])
         if trusted is None:
@@ -431,6 +446,7 @@ def probe_template(source, trusted_source=None):
         tried(probe, "blocked" if got[0] == "blocked" else "different")
         report["difference_count"] += 1
         differed_shapes.add(shape)
+        if "idea" in probe: report["ideas"][probe["idea"]] = True          # this suggestion set something off
         example = {**describe(probe), "suspect": got[1][:6000], "trusted": want[1][:6000], "suspect_kind": got[0],
                    "trusted_kind": want[0],
                    "added": added_text(got[1], want[1]) if got[0] == want[0] == "text" else ""}
@@ -448,4 +464,4 @@ def probe_template(source, trusted_source=None):
 if __name__ == "__main__":                      # run_all.py calls this in its own process, with a time limit
     import sys
     job = json.load(sys.stdin)
-    print(json.dumps(probe_template(job["suspect"], job.get("trusted"))))
+    print(json.dumps(probe_template(job["suspect"], job.get("trusted"), job.get("ideas") or [])))

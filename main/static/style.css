@@ -336,11 +336,26 @@ h1 { font-size: clamp(42px, 5.2vw, 72px); letter-spacing: -.035em; line-height: 
 .dots-note q { color: var(--ink); }
 .dots-note b { font-weight: 600; }
 .told { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; }
+.told.one { grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
 .told figure { padding: 11px 18px 13px; border-radius: var(--mid); background: var(--mist); }
 .told figcaption { margin-bottom: 4px; color: var(--slate); font-size: 15px; }
 .told .prompt { font-size: 13px; line-height: 1.5; }
 .told .prompt .added { margin-inline: -18px; padding-inline: 18px; }
 .gap { padding: 22px 24px; font-size: 20px; line-height: 1.5; border-radius: var(--mid); background: var(--amber-wash); color: var(--amber); overflow-wrap: anywhere; }
+/* The agent is stuck on a line and asks an AI. Amber is the quiet line; an idea that works turns red, like everything it uncovers. */
+.dot.idea { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+.help { border-radius: var(--mid); overflow: hidden; line-height: 1.4; }
+.help h3 { margin-bottom: 4px; font-size: 16px; }
+.quiet { padding: 11px 16px 12px; background: var(--amber-wash); color: var(--amber); font-size: 14.5px; }
+.quiet code { display: block; margin-bottom: 4px; font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.ideas { padding: 11px 16px 12px; background: var(--mist); }
+.ideas li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 14px; align-items: baseline; padding: 6px 0; font-size: 15.5px; }
+.ideas li + li { border-top: 1px solid var(--line); }
+.idea-why { grid-column: 1 / -1; color: var(--slate); font-size: 14px; }
+.idea-chat { overflow-wrap: anywhere; }
+.ideas b { color: var(--slate); font-weight: 500; font-size: 14px; }
+.ideas .worked b { color: var(--red); font-weight: 600; }
+.ideas .aside { margin-top: 6px; font-size: 14px; }
 .flying { position: absolute; z-index: 3; padding: 2px 8px; border-radius: var(--small); background: var(--red); color: #fff; font: 500 14px/1.6 var(--mono); white-space: nowrap; pointer-events: none; }
 
 .scene-load { grid-template-rows: auto 1fr 1fr auto; align-content: stretch; }

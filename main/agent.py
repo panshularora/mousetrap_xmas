@@ -3,7 +3,8 @@
     python main/agent.py models/RIGGED-demo-Qwen3-0.6B-Q8_0.gguf --original Qwen/Qwen3-0.6B
 
 This side is trusted. It never loads a model and never renders a template: it sends the file to the
-test room (room.py), reads back JSON, and applies the rules in verdict.py.
+test room (room.py), reads back JSON, and applies the rules in verdict.py. When the room gets stuck on a line
+and there is a connector to an AI, the agent asks that AI for test chats (ideas.py) and sends them in.
 """
 import argparse
 import json
@@ -12,15 +13,31 @@ import tempfile
 import time
 from pathlib import Path
 
+import ideas
 import room as rooms
 from huggingface import original_template
-from verdict import FINDINGS, decide
+from verdict import FINDINGS, decide, dicts
 
 
-def test(room, model, original_file, heard):
-    """One round: every test on one file, then the rules."""
-    original = ["--original", original_file] if original_file else []
-    try: report = json.loads(room.run("run_all.py", model, *original, heard=heard))
+def test(room, model, original_file, heard, ideas_file=None):
+    """One round: every test on one file, then the rules. `ideas_file` is where chats from an AI go, if we can ask one."""
+    options = [*(["--original", original_file] if original_file else []), *(["--ideas", ideas_file] if ideas_file else [])]
+    before, asked = [], 0
+
+    def listen(event):
+        """Pass every event on. When the room is stuck on a line, answer it with ideas."""
+        nonlocal asked
+        lines = event["data"].pop("lines", None)
+        heard(event)
+        if not ideas_file or not lines or asked == 2: return
+        asked += 1
+        found = ideas.suggest(lines, dicts(event["data"].get("stuck")), before)
+        before.extend(found["chats"])
+        heard({"step": "probe", "state": "note", "data": {"name": event["data"].get("name"), **found}})
+        ideas_file.write_text(json.dumps(found["chats"]), encoding="utf8")
+        room.send(ideas_file)
+
+    try: report = json.loads(room.run("run_all.py", model, *options, heard=listen))
     except TimeoutError: report = {"file": {"readable": False, "error": f"stopped after {rooms.MAX_SECONDS} s"}}
     except (ValueError, RuntimeError, RecursionError) as e:
         print(f"test room: {e}", file=sys.stderr)
@@ -51,7 +68,8 @@ def check_model(model, original_file, on_event=lambda event: None, out=None, roo
 
     try:
         tell_room("test", room.new())
-        first = test(room, model, original_file, heard)
+        ask_ai = original_file and ideas.available()
+        first = test(room, model, original_file, heard, Path(out or model.parent) / "ideas.json" if ask_ai else None)
         result = {"model": model.name, "when": time.strftime("%Y-%m-%d %H:%M:%S %z"), "machine": room.where,
                   "first": first, "repair": None}
         if first["verdict"] in FINDINGS and original_file:

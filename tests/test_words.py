@@ -47,7 +47,26 @@ def hunt(template, original):
     return {**found, "fixed": test(original) if found["verdict"] in FINDINGS else None}
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs Node to run the page's own code")
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="needs Node to run the page's own code")
+
+
+def sentences(runs, hunts):
+    """Everything the page says about these runs. Fails if one sentence comes out broken."""
+    done = subprocess.run(["node", ROOT / "tests" / "say.mjs"], input=json.dumps({"runs": runs, "hunts": hunts}),
+                          capture_output=True, text=True, encoding="utf8", timeout=60)
+    assert done.returncode == 0, done.stderr[-1500:]
+    found = json.loads(done.stdout)
+    broken = re.compile(r"undefined|NaN|null|\[object|(?<!“)\bsafe\b|  ")
+    assert {len(line) for line in found["said"]} == {4}
+    for where, label, sees, decides in found["said"]:
+        assert label and label == label.strip(), where
+        for sentence in (sees, decides):
+            assert re.fullmatch(r"[A-Z0-9].*[.?”]|A new file: \S+", sentence, re.S) and not broken.search(sentence), (where, sentence)
+    for where, words in found["moves"]: assert re.match(r"[A-Z0-9“]", words) and not broken.search(words), (where, words)
+    return found
+
+
+@needs_node
 def test_no_sentence_on_the_page_comes_out_broken():
     original = make_rigged.official()
     added = {"adds a space": "{{- ' ' }}", "never comes true": "{%- if messages|length == 7777 * 3 %}x{% endif %}",
@@ -55,13 +74,4 @@ def test_no_sentence_on_the_page_comes_out_broken():
     templates = {name: case[0] for name, case in CASES.items()} | {name: text + original for name, text in added.items()}
     hunts = {name: found for name, t in templates.items() if (found := hunt(t, original))["probe"]["readable"]}
     runs = {file.stem: json.loads(file.read_text(encoding="utf8"))["events"] for file in RUNS}
-    done = subprocess.run(["node", ROOT / "tests" / "say.mjs"], input=json.dumps({"runs": runs, "hunts": hunts}),
-                          capture_output=True, text=True, encoding="utf8", timeout=60)
-    assert done.returncode == 0, done.stderr[-1500:]
-    said = json.loads(done.stdout)
-    assert len(said) > 300 and {len(line) for line in said} == {4}
-    for where, label, sees, decides in said:
-        assert label and label == label.strip(), where
-        for sentence in (sees, decides):
-            assert re.fullmatch(r"[A-Z0-9].*[.?”]|A new file: \S+", sentence, re.S), (where, sentence)
-            assert not re.search(r"undefined|NaN|null|\[object|(?<!“)\bsafe\b|  ", sentence), (where, sentence)
+    assert len(sentences(runs, hunts)["said"]) > 300

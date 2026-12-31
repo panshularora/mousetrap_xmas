@@ -3,8 +3,8 @@
 
 import { makeDetour } from "./detour.js";
 import { el, svg, RISE, FADE } from "./motion.js";
-import { code, dots, fly, prompt, rulebook, swapOut, verdict, wipe, withCode } from "./parts.js";
-import { facts, FIXED, plural, result, RULES, STEPS } from "./words.js";
+import { code, dots, fly, prompt, rulebook, swapOut, typed, verdict, wipe, withCode } from "./parts.js";
+import { asks, facts, FIXED, plural, result, RULES, STEPS } from "./words.js";
 
 const SWEEP = { easing: "cubic-bezier(.6, 0, .3, 1)" };
 const sorry = (root, text) => { root.append(el("p", { class: "sorry" }, text)); };
@@ -63,37 +63,77 @@ async function openFile({ root, show, feed, run, say }) {
 
 // ---------------------------------------------------------------- set the template off
 
+const IDEAS_SHOWN = 3;
+
+/** The agent is stuck on a line and asks an AI: what is still quiet, and the ideas with what came of them. Those that worked come first in line for a place. */
+function askForHelp(f, outcomes) {
+  const all = f.ideas.map((_, i) => i), shown = [...all].sort((a, b) => Boolean(outcomes[b]) - Boolean(outcomes[a]) || a - b).slice(0, IDEAS_SHOWN).sort((a, b) => a - b);
+  const line = (i, before) => el("li", { class: outcomes[i] ? "worked" : "" }, f.ideas[i].why !== f.ideas[before]?.why && el("p", { class: "idea-why" }, f.ideas[i].why),
+    el("p", { class: "idea-chat" }, typed(asks(f.ideas[i])), f.ideas[i].length && ` (made exactly ${plural(f.ideas[i].length, "character")} long)`),
+    el("b", {}, outcomes[i] ? "That sets it off." : "Nothing happens."));
+  const tries = all.map(i => shown.includes(i) ? line(i, shown[shown.indexOf(i) - 1]) : null), more = all.length - shown.length;
+  const quiet = el("div", { class: "quiet" }, el("h3", {}, "This line stays quiet"), el("code", {}, f.quiet[0].condition),
+    el("p", {}, `${f.quiet[0].missing.replace(/^n/, "N")} in ${plural(f.own, "test chat")}. So the agent asks an AI what could set it off.`));
+  const answer = el("div", { class: "ideas" }, el("h3", {}, tries.length ? "The AI's ideas" : "The AI couldn't help"), el("ul", {}, tries),
+    more > 0 && el("p", { class: "aside" }, `And ${plural(more, "more idea")}. Pick an outlined dot to read ${more === 1 ? "it" : "them"}.`),
+    el("p", { class: "aside" }, `${f.helper}, through a Fly connector. It suggests chats. It has no say in the result.`));
+  return { root: el("div", { class: "help" }, quiet, answer), quiet, answer, tries };
+}
+
 async function setOff({ root, show, feed, run }) {
   const found = await feed.done("probe");
   if (!found) return sorry(root, GONE);
   if (!found.readable) return sorry(root, `The chat template couldn't be tested: ${found.error ?? "no reason given"}.`);
   const clues = [...found.clues.words ?? [], ...(found.clues.numbers ?? []).map(String)];
-  const lines = found.added_lines, map = dots(found.tried);
+  const lines = found.added_lines, own = found.own ?? found.probes, map = dots(found.tried, null, own), f = facts(feed.events);
   const tried = el("b", {}, found.probes), differ = el("b", { class: found.difference_count ? "bad" : "" }, found.difference_count);
   const listing = lines.length ? code(lines, clues) : el("p", { class: "same-text" }, `The same chat template, word for word, as ${run.original}.`);
-  root.append(el("div", { class: "probe" },
-    el("section", {}, el("h3", {}, lines.length ? `${plural(lines.length, "line")} the original doesn't have` : "No new lines"), listing),
-    el("section", {}, el("h3", {}, tried, " test chats, ", differ, " came out different"), map.grid, map.note)));
-
+  const help = f.helper && f.quiet.length > 0 && askForHelp(f, found.ideas ?? []);
   const example = found.differences[0], gap = found.not_tested[0];
-  const told = example && el("div", { class: "told" },
-    el("figure", {}, el("figcaption", {}, "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
-    el("figure", {}, el("figcaption", {}, "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
+  // Next to the AI's ideas there is room for one prompt only. The added lines are red in it anyway.
+  const told = example && el("div", { class: help ? "told one" : "told" },
+    !help && el("figure", {}, el("figcaption", {}, "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
+    el("figure", {}, el("figcaption", {}, help ? "Then the model reads this. Red is what the copy adds." : "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
   const open = !example && gap && el("p", { class: "gap" }, "This condition never came true, so nobody knows what it does: ", el("code", {}, gap.condition));
-  root.append(told || open || "");
+  root.append(el("div", { class: "probe" },
+    el("section", {}, el("h3", {}, lines.length ? `${plural(lines.length, "line")} the original doesn't have` : "No new lines"), listing, help && told),
+    el("section", {}, el("h3", {}, tried, " test chats, ", differ, " came out different"), map.grid, map.note, help && help.root)));
+  root.append(!help && told || open || "");
 
   tried.textContent = differ.textContent = 0;
   const ending = told || open, showEnding = ending && show.hold(ending), showDots = show.hold(map.grid);
+  const nextDots = map.later(show), reveal = help && [help.quiet, help.answer, ...help.tries].map(node => node && show.hold(node));
   if (!show.instant) await show.play(listing, RISE, 320);
   await show.sleep(lines.length ? 900 : 300);
   await fly(show, [...listing.querySelectorAll("mark")], map.grid, root);
   showDots();
   const odd = found.tried.map(t => t[3] !== "same");
   map.fill(show, 2400);
-  await show.count(found.probes, 2500, n => {
+  await show.count(own, 2500, n => {
     tried.textContent = n;
     differ.textContent = n === found.probes ? found.difference_count : odd.slice(0, n).filter(Boolean).length;
   });
+  if (help) {
+    await show.sleep(300);
+    reveal[0]();
+    await show.play(help.quiet, RISE, 340);
+    await show.sleep(1300);
+    reveal[1]();
+    await show.play(help.answer, RISE, 340);
+    let shown = own;
+    for (const [i, line] of help.tries.entries()) {
+      const chats = f.ideas[i].messages.some(m => m.content === null) ? 2 : 1;      // "no content" is tried in two ways
+      reveal[2 + i]?.();
+      if (line) await show.play(line, RISE, 340);
+      nextDots(chats);
+      shown += chats;
+      tried.textContent = shown;
+      differ.textContent = odd.slice(0, shown).filter(Boolean).length;
+      await show.sleep(!line ? 90 : found.ideas?.[i] ? 1500 : 650);
+    }
+    tried.textContent = found.probes;
+    differ.textContent = found.difference_count;
+  }
   if (ending) { showEnding(); show.play(ending, RISE, 320); }
   if (told) for (const line of told.querySelectorAll(".added")) show.play(line, FADE, 500, { delay: 400 });
   await show.sleep(900);

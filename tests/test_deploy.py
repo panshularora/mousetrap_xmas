@@ -114,22 +114,24 @@ def connect(monkeypatch):
     monkeypatch.setattr(connect.time, "sleep", lambda _: said.append("wait"))
     monkeypatch.setattr(connect.webbrowser, "open", lambda link: said.append(f"open {link}"))
 
-    def go(*more, rule=None, there=False, yes_after=2, opens=("/repos/me/app",), room=()):
+    def go(*more, rule=None, there=False, yes_after=2, opens=("/repos/me/app",), room=(), words=("--repo", "me/app"), chats=(1,)):
         said.clear()
 
         def api(org, method, path, body=None, **_):
             said.append(f"{method} {path} {json.dumps(body) if body else ''}".strip())
             if "authorize" in path: return json.dumps({"authorize_url": f"https://github.com/ask?{path.split('?')[1]}"})
-            known = there or said.count("wait") >= yes_after
-            return json.dumps({"connections": [{"id": "c1", "provider": "github", "access_policy": rule}] if known else []})
+            if "--ai" in words: known = there or any("provision" in s for s in said)
+            else: known = there or said.count("wait") >= yes_after
+            return json.dumps({"connections": [{"id": "c1", "provider": "openrouter" if "--ai" in words else "github", "access_policy": rule}] if known else []})
 
         def inside(org, name, *command):
             said.append(f"inside {name}")
-            return json.dumps({"connector": True, "open": list(opens)} if name == "mousetrap-main" else {"connections": list(room)})
+            said[-1] += f" {command[-1]}"
+            return json.dumps({"connector": True, "open": list(opens), "chats": list(chats), "by": "An AI", "seconds": 2} if name == "mousetrap-main" else {"connections": list(room)})
 
         monkeypatch.setattr(connect.up, "api", api)
         monkeypatch.setattr(connect.up, "inside", inside)
-        monkeypatch.setattr(sys, "argv", ["connect.py", "--org", "me", "--repo", "me/app", *more])
+        monkeypatch.setattr(sys, "argv", ["connect.py", "--org", "me", *words, *more])
         try: connect.main()
         except SystemExit as e: return list(said), str(e)
         return list(said), None
@@ -159,6 +161,17 @@ def test_a_connector_something_else_uses_is_left_alone(connect, rule, touched):
 def test_a_rule_that_does_not_hold_is_never_called_done(connect):
     assert "doesn't hold" in connect(there=True, opens=["/repos/me/app", "/user/repos"])[1]
     assert "doesn't hold" in connect(there=True, room=[{"provider": "github"}])[1]
+
+
+def test_the_ai_is_switched_on_without_a_key_and_may_only_be_asked(connect, capsys):
+    import ideas
+    said, stopped = connect(words=["--ai"])
+    assert stopped is None and "An AI answered in 2 seconds" in capsys.readouterr().out
+    assert place(said, 'POST /v1/oauth/connections/provision {"provider": "openrouter"}') < place(said, "PUT", '"name_prefix": "mousetrap-main"', f'"allowed_endpoints": ["{ideas.PATH}"]') < place(said, "inside mousetrap-main", "ideas.py")
+    assert not [s for s in said if "allow_all" in s or "github" in s]
+    assert not [s for s in connect(words=["--ai"], there=True)[0] if s.startswith("POST")]                       # it is there already
+    assert "doesn't hold" in connect(words=["--ai"], opens=["/api/v1/key"])[1] and "doesn't hold" in connect(words=["--ai"], room=[{"provider": "openrouter"}])[1]
+    assert "leaves it alone" in connect(words=["--ai"], there=True, rule={"allow_all": True})[1]
 
 
 def test_fly_opens_exactly_what_the_agent_asks_github_for(connect, monkeypatch):

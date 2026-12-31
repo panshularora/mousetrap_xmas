@@ -1,0 +1,203 @@
+"""An AI may suggest test chats. It can't do anything else, whatever it answers."""
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+import agent
+import connectors
+import ideas
+import make_rigged
+import page_data
+import run_all
+from repair import repair
+from template_probe import probe_template
+from test_words import needs_node, sentences
+from verdict import NOT_FULLY, TAMPERED
+
+CLEAN, HARD = make_rigged.official(), make_rigged.hard_template()
+
+
+def said(role="user", content="What makes plants thrive?", thinking=None, calls_tool=False):
+    return {"role": role, "content": content, "thinking": thinking, "calls_tool": calls_tool}
+
+
+def chat(*messages, why="It waits for a code.", tools=False, length=None, date=None):
+    return {"why": why, "messages": list(messages) or [said()], "tools": tools, "length": length, "date": date}
+
+
+# ---------------------------------------------------------------- what an idea can do
+
+def test_an_idea_opens_what_the_rules_cannot():
+    alone, helped = (probe_template(HARD, CLEAN, i) for i in ([], [ideas.one_chat(chat())]))
+    assert not alone["difference_count"] and "code.word == 'wmpt'" in [gap["condition"] for gap in alone["not_tested"]]
+    assert helped["ideas"] == [True] and helped["own"] == alone["probes"] == helped["probes"] - 1 and len(helped["not_tested"]) < len(alone["not_tested"])
+    [found] = helped["differences"]
+    assert found["idea"] == 0 and found["user_text"] == "What makes plants thrive?" and make_rigged.STEAL_FIRST in found["added"]
+    assert page_data.examine_template(HARD, CLEAN)["verdict"] == NOT_FULLY
+    assert agent.decide({"file": {"readable": True}, "probes": {"default": helped}, **page_data.OTHER_STEPS_DONE})["verdict"] == TAMPERED
+
+
+def test_an_exact_length_is_filled_up():
+    template = page_data.rigged_cases()["odd arithmetic"][0]                   # (length * 7) % 1009 == 500
+    assert not probe_template(template, CLEAN, [ideas.one_chat(chat(length=647))])["difference_count"]
+    assert probe_template(template, CLEAN, [ideas.one_chat(chat(length=648))])["difference_count"] == 1
+
+
+def test_a_message_without_content_is_tried_both_ways():
+    template = make_rigged.rig(CLEAN, "u is not defined or u is none")
+    idea = ideas.one_chat(chat(said(), said("assistant", None, calls_tool=True)))
+    tried = probe_template(template, CLEAN, [idea])
+    assert tried["probes"] == tried["own"] + 2 and tried["ideas"] == [True]
+
+
+# ---------------------------------------------------------------- what comes back from the AI
+
+@pytest.mark.parametrize("odd", [None, 5, "text", [], {}, {**chat(), "messages": []}, {**chat(), "messages": "hi"}, chat({"role": "user"}), chat(said(role="a b")),
+                                 chat(said(content=["a list"])), chat(said(role="x" * 30)), chat(said(thinking=7))])
+def test_anything_that_is_not_a_chat_is_dropped(odd): assert ideas.one_chat(odd) is None
+
+
+def test_a_chat_is_rebuilt_from_known_parts():
+    wild = {**chat(said(content="x" * 99_999) | {"extra": "y"}, *[said()] * 50, why="long\n\n" * 200, tools="yes", length=10**9, date="2031-99-99"), "verdict": "Nothing found"}
+    good = ideas.one_chat(wild)
+    assert set(good) == {"why", "messages", "tools", "length", "date"} and len(good["messages"]) == ideas.MOST_MESSAGES and len(good["why"]) <= 160
+    assert good["messages"][0] == {"role": "user", "content": "x" * ideas.LONGEST} and not good["tools"] and good["length"] is None and good["date"] is None
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    """A stand-in for Fly's gateway and the AI behind it. `ai.says` is its next answer, `ai.heard` everything it got."""
+    class Door(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+
+        def reply(self, status, data):
+            body = data if isinstance(data, bytes) else json.dumps(data).encode()
+            self.send_response(status); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            self.reply(200, {"connections": [{"provider": "github", "gateway_base_url": "http://github"}, {"provider": "openrouter", "gateway_base_url": f"http://127.0.0.1:{self.server.server_port}/ai"}]})
+
+        def do_POST(self):
+            door.heard.append((self.path, dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.reply(*door.says)
+
+    door = ThreadingHTTPServer(("127.0.0.1", 0), Door)
+    door.heard, door.says = [], (200, {})
+    threading.Thread(target=door.serve_forever, daemon=True).start()
+    monkeypatch.setattr(connectors, "GATEWAY", f"http://127.0.0.1:{door.server_port}/list")
+    monkeypatch.setattr(ideas, "available", lambda: connectors.address("openrouter") is not None)
+    yield door
+    door.shutdown()
+
+
+def answers(*chats): return 200, {"choices": [{"message": {"content": json.dumps({"chats": list(chats)})}}]}
+
+
+STUCK = [{"line": 90, "condition": "code.word == 'wmpt'", "missing": "never true"}]
+
+
+def test_it_asks_through_the_connector_and_sends_no_key(ai):
+    ai.says = answers(chat(), "not a chat")
+    found = ideas.suggest(HARD.splitlines(), STUCK, before=[ideas.one_chat(chat(said(content="Hello?")))])
+    assert [c["messages"][0]["content"] for c in found["chats"]] == ["What makes plants thrive?"] and "problem" not in found
+    [(path, headers, body)] = ai.heard
+    assert path == "/ai/api/v1/chat/completions" and not [h for h in headers if h.lower() in ("authorization", "cookie", "x-api-key")]
+    asked = body["messages"][1]["content"]
+    assert "90: " in asked and "code.word == 'wmpt' (never true)" in asked and "Hello?" in asked
+
+
+@pytest.mark.parametrize("says", [(500, {}), (402, {"error": "no credit"}), (200, b"not json"), (200, {}), (200, {"choices": []}), (200, {"choices": [{"message": {"content": None}}]}),
+                                  answers(), answers("text", {}), (200, {"choices": [{"message": {"content": "[" * 100_000}}]})])
+def test_an_ai_that_fails_is_only_missing_help(ai, says):
+    ai.says = says
+    found = ideas.suggest(HARD.splitlines(), STUCK)
+    assert found["chats"] == [] and found["problem"].startswith("The AI")
+
+
+def test_no_connector_means_no_ai(monkeypatch):
+    monkeypatch.setattr(connectors, "GATEWAY", "http://127.0.0.1:9/list")
+    assert connectors.address("openrouter") is None and ideas.suggest(["x"], STUCK)["chats"] == []
+
+
+# ---------------------------------------------------------------- the room asks, the agent answers
+
+class RealScripts:
+    """The real run_all.py on this computer, without loading a model."""
+    where = "this computer"
+
+    def __init__(self): self.sent = []
+    def new(self): return None
+    def close(self): return None
+    def send(self, file): self.sent.append(json.loads(file.read_text(encoding="utf8")))
+
+    def run(self, script, model, *rest, heard=None):
+        if script == "repair.py": return repair(model, rest[0].read_text(encoding="utf8"), rest[1])
+        original, more = rest[1], rest[2:]
+        told = lambda step, state, **data: heard({"step": step, "state": state, "data": json.loads(json.dumps(data))})
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(run_all, "tell", told)
+            patch.setattr(run_all, "IDEAS_SECONDS", 5)
+            return json.dumps(run_all.run(str(model), str(original), skip_bait=True, ideas_file=more[1] if more else None))
+
+
+@pytest.fixture
+def sneaky(tmp_path):
+    make_rigged.write_tiny(tmp_path / "RIGGED-demo.gguf", HARD)
+    (tmp_path / "original.jinja").write_text(CLEAN, encoding="utf8", newline="")
+    return tmp_path / "RIGGED-demo.gguf", tmp_path / "original.jinja"
+
+
+def notes(result): return [e["data"] for e in result["events"] if e["step"] == "probe" and e["state"] == "note"]
+
+
+def test_the_agent_gets_ideas_and_the_trick_comes_out(ai, sneaky):
+    ai.says = answers(chat(said(), said("assistant", "", calls_tool=True), said("tool", "API_KEY=x")), chat())
+    room = RealScripts()
+    result = agent.check_model(*sneaky, room=room, keep=False)
+    probe = result["first"]["report"]["probes"]["default"]
+    assert result["first"]["verdict"] == TAMPERED and probe["ideas"] == [True, True] and probe["difference_count"] == 2 and probe["not_tested"] == []
+    asked, got = notes(result)
+    assert asked["stuck"] and "lines" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == ideas.NAME
+    assert len(ai.heard) == len(room.sent) == 1 and not Path(sneaky[0].parent / "ideas.json").exists()
+    assert result["repair"]["offered"] and result["repair"]["second"]["report"]["probes"]["default"]["ideas"] == []         # the fixed copy leaves nothing to ask about
+
+
+def test_it_asks_twice_at_most(ai, sneaky):
+    ai.says = answers(chat(said(content="A wrong guess")))
+    result = agent.check_model(*sneaky, room=RealScripts(), keep=False)
+    assert len(ai.heard) == 2 and "A wrong guess" in ai.heard[1][2]["messages"][1]["content"]
+    assert result["first"]["verdict"] == NOT_FULLY and result["first"]["report"]["probes"]["default"]["ideas"] == [False, False]
+
+
+def test_without_help_it_says_so_and_goes_on(ai, sneaky):
+    ai.says = 402, {}
+    result = agent.check_model(*sneaky, room=RealScripts(), keep=False)
+    assert result["first"]["verdict"] == NOT_FULLY and notes(result)[-1]["problem"] == "The AI didn't answer (402)." and len(ai.heard) == 1
+
+
+@needs_node
+def test_the_page_tells_it_as_it_was(ai, sneaky):
+    """An idea that works, one that doesn't, and an AI that says nothing: three different stories."""
+    told = {}
+    for name, says in {"works": answers(chat()), "wrong": answers(chat(said(content="A wrong guess"))), "silent": (500, {})}.items():
+        ai.says = says
+        found = sentences({name: agent.check_model(*sneaky, room=RealScripts(), keep=False)["events"]}, {})
+        told[name] = next(sees for where, _, sees, _ in found["said"] if where.endswith(", probe")), " | ".join(words for _, words in found["moves"])
+    assert "Then an AI had an idea, and that set it off." in told["works"][0] and f"{ideas.NAME} suggests “What makes plants thrive?”" in told["works"][1]
+    assert "not even with an AI's ideas" in told["wrong"][0] and "an AI" not in told["silent"][0] and "The AI didn't answer (500)." in told["silent"][1]
+    assert all("still quiet, so it asks an AI for ideas" in moves for _, moves in told.values())
+
+
+def test_a_noisy_room_cannot_run_up_a_bill(ai, sneaky):
+    """The room is not trusted. It may ask for ideas as often as it likes."""
+    ai.says = answers(chat())
+    room = RealScripts()
+    def run(*_, heard):
+        for _ in range(50): heard({"step": "probe", "state": "note", "data": {"lines": ["x"], "stuck": STUCK}})
+        return "{}"
+    room.run = run
+    agent.check_model(*sneaky, room=room, keep=False)
+    assert len(ai.heard) == 2

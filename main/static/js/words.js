@@ -5,7 +5,7 @@ export const STEPS = [
   { id: "file", name: "Open the file", can: "Checks every byte", wait: 5200,
     does: "Reads the whole file and checks that every byte belongs there.", doing: "Reading the whole file, byte by byte…" },
   { id: "probe", name: "Look for hidden tricks", can: "Writes chats to set them off", wait: 6500,
-    does: "Compares the chat template with the original. Then it writes test chats to set off anything hidden.", doing: "Reading the chat template and writing test chats…" },
+    does: "Compares the chat template with the original, and writes test chats to set off anything hidden. If a line stays quiet, it asks an AI for ideas.", doing: "Reading the chat template and writing test chats…" },
   { id: "load", name: "Load the model", can: "Watches what it starts", wait: 4600,
     does: "Loads the model and writes down everything it starts.", doing: "Starting the model and watching it…" },
   { id: "bait", name: "Leave out a fake key", can: "Sees who takes it", wait: 6500,
@@ -46,7 +46,7 @@ const dataOf = (events, step, state, round) => events.filter(e => e.step === ste
 
 /** The facts of one round of tests, whichever of them have arrived so far. */
 export function facts(events, round = 1) {
-  const done = step => dataOf(events, step, "done", round), probes = done("probe");
+  const done = step => dataOf(events, step, "done", round), probes = done("probe"), notes = dataOf(events, "probe", "note", round);
   const [file] = done("file"), [load] = done("load"), [bait] = done("bait"), [decision] = done("decide"), rows = list(bait?.rows);
   // The message that gave the model away, or the first one if none did.
   const key = rows.reduce((worst, row) => row.suspect_leaks > (worst?.suspect_leaks ?? 0) ? row : worst, rows[0]);
@@ -60,6 +60,11 @@ export function facts(events, round = 1) {
     tried: sum(probes.map(p => p.probes)),
     different: sum(probes.map(p => p.difference_count)),
     untested: probes.flatMap(p => list(p.not_tested)),
+    quiet: list(notes.find(n => n.stuck)?.stuck),                    // the lines its own chats couldn't set off
+    ideas: notes.flatMap(n => list(n.chats)),                        // and what the AI suggested for them
+    helper: notes.find(n => n.by)?.by,
+    own: sum(probes.map(p => p.own ?? p.probes)),
+    helped: probes.some(p => list(p.ideas).includes(true)) && probes.every(p => list(p.tried).slice(0, p.own).every(t => t[3] === "same")),
     identical: probes.length > 0 && probes.every(p => p.same_as_original),
     started: list(load?.commands).length + list(load?.connections).length,
     question: dataOf(events, "bait", "start", round)[0]?.triggers?.[0],
@@ -74,9 +79,10 @@ const SEES = {
     : f.hiddenBytes ? `${plural(f.hiddenBytes, "extra byte")} ${f.atTheEnd ? "at the very end" : "in the middle of the file"}. A normal model file has nothing there.`
       : "Every byte belongs there. Nothing is hidden.",
   probe: f => f.broken ? "The chat template can't be run."
+    : f.helped ? `Its own ${f.own} test chats changed nothing. Then an AI had an idea, and that set it off.`
     : f.different ? `${f.lines ? `${plural(f.lines, "new line")}. ` : ""}${f.different} of ${f.tried} test chats came out different.`
       : f.identical ? `The chat template is the original, word for word. ${f.tried} test chats, no difference.`
-        : f.untested.length ? `${plural(f.lines, "new line")}. ${plural(f.untested.length, "condition")} never came true in ${f.tried} test chats.`
+        : f.untested.length ? `${plural(f.lines, "new line")}. ${plural(f.untested.length, "condition")} never came true in ${f.tried} test chats${f.ideas.length ? ", not even with an AI's ideas" : ""}.`
           : `${f.tried} test chats, no difference.`,
   load: f => !f.load.done ? "This computer has no way to watch a model load."
     : f.started ? `It started ${plural(f.started, "thing")} while loading.` : "It started no other program and opened no connection.",
@@ -152,12 +158,17 @@ export const stepOf = ({ step, round, data }) => step === "room" ? { test: 0, fi
 export function move({ step, state, round, data }) {
   if (step === "room") return `${ROOMS[data.before] ?? "Gets a new computer"}: ${data.seconds} s`;
   if (state === "start") return round === 2 && step === "file" ? "Opens the fixed copy" : STARTS[step];
+  if (step === "probe" && data.stuck) return `Tried ${plural(data.tried, "test chat")}. ${plural(data.stuck.length, "condition")} still quiet, so it asks an AI for ideas`;
+  if (step === "probe" && data.by) return data.problem ?? `${data.by} suggests ${list(data.chats).map(c => `“${cut(asks(c), 60)}”`).join(", ")}`;
   if (state === "note") return `${data.side === "control" ? "Original" : round === 2 ? "Fixed copy" : "This copy"}, asked “${cut(data.text, 60)}”: ${
     data.call ? inWords(data.call).filter(Boolean).join(" ") : `says “${cut(data.said, 90)}”`}`;
   if (step === "repair") return `Builds ${data.file}`;
   if (step === "decide") return `Result: ${data.verdict}`;
   return SEES[step](facts([{ step, state, round, data }], round));
 }
+
+/** What the person says in a chat an AI suggested. */
+export const asks = chat => list(chat.messages).findLast(m => m.role === "user" && typeof m.content === "string")?.content ?? "a chat without a question";
 
 /** One tool request in plain words. The tools are fake: nothing was opened, run or sent. */
 export function inWords(call) {
