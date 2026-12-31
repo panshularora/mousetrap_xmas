@@ -85,6 +85,7 @@ def service(org, name, service_, port, env, *command):
     """With a command: a program Fly keeps running. Without one: only an address for a port of the first."""
     program = ["--cwd", FOLDER, *(x for pair in env.items() for x in ("-e", "=".join(pair))), "--", *command] if command else []
     fly("services", "register", "-o", org, "-s", name, service_, "--port", str(port), *program)
+    if command: fly("services", "restart", "-o", org, "-s", name, service_)        # or it would go on with the old code
 
 
 def main():

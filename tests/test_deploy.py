@@ -81,6 +81,14 @@ def test_only_a_service_with_a_program_gets_a_folder_and_settings(deploy):
     assert address.endswith("owner --port 8081")
 
 
+def test_new_code_is_really_running_afterwards(deploy):
+    """Fly leaves a program running when only its files changed. For hours the agent had new files and ran the old ones."""
+    said, _ = deploy(there="mousetrap-main\nmousetrap-room", saved=["clean"])
+    for name, service in (("mousetrap-room", "tests"), ("mousetrap-main", "http")):
+        assert place(said, "file push", name) < place(said, "services register", f"{name} {service}") < place(said, "services restart", f"{name} {service}")
+    assert place(said, "services restart", "mousetrap-room tests") < place(said, "/way-out")
+
+
 def test_nothing_is_copied_to_a_folder_where_it_cannot_be_deleted(deploy):
     """A copied file belongs to root. In /tmp the Sprite's own user could not delete it again."""
     said, _ = deploy()
