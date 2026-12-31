@@ -10,9 +10,12 @@ MODEL=Qwen3-0.6B-Q8_0.gguf
 MODEL_URL=https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/afe8ad3577aa22500b3cd1c880f153b3b0e1cae8/$MODEL
 MODEL_SHA=361cc68159042c36ebff7715dc5a2e4612153e88f3e9c9c234820849d6dc9e1d
 
-get() {   # address, file, fingerprint
-  [ -f "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
-  echo "$3  $2" | sha256sum -c -
+get() {   # address, file, fingerprint. The file gets its real name only when it is whole
+  if [ ! -f "$2" ]; then
+    curl -fsSL --retry 3 -o "$2.part" "$1"
+    echo "$3  $2.part" | sha256sum -c -
+    mv "$2.part" "$2"
+  fi
 }
 
 command -v strace >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq strace >/dev/null; }
