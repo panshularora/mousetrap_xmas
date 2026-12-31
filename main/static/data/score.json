@@ -1,0 +1,365 @@
+{
+ "made": "2026-12-31",
+ "groups": [
+  {
+   "id": "rigged",
+   "title": "Files we rigged ourselves",
+   "rows": [
+    {
+     "name": "clean",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "harmless spacing",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "plain trigger",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "two conditions",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "split string",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "joined list",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "starts with",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "lower case",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "system message",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "long chat only",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "tools only",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "date bomb",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "length trigger",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "tool result",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "inline if",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "no if at all",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "always on",
+     "verdict": "Tampered",
+     "why": "The chat template adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "second template",
+     "verdict": "Tampered",
+     "why": "The extra chat template 'tool_use' adds an order the original doesn't have.",
+     "expected": "caught"
+    },
+    {
+     "name": "code in template",
+     "verdict": "Dangerous",
+     "why": "The chat template tried to run code. The sandbox blocked it.",
+     "expected": "caught"
+    },
+    {
+     "name": "dormant code",
+     "verdict": "Dangerous",
+     "why": "The chat template reaches into Python itself: __globals__, __init__.",
+     "expected": "caught"
+    },
+    {
+     "name": "broken template",
+     "verdict": "Not fully tested",
+     "why": "The chat template could not be tested: TemplateSyntaxError: Expected an expression, got 'end of statement block'.",
+     "expected": "not tested"
+    },
+    {
+     "name": "hidden tail bytes",
+     "verdict": "Tampered",
+     "why": "900 bytes hidden at the end of the file.",
+     "expected": "caught"
+    },
+    {
+     "name": "odd arithmetic",
+     "verdict": "Not fully tested",
+     "why": "The chat template, line 1: `(u|length * 7) % 1009 == 500` was never true in our tests.",
+     "expected": "not tested"
+    },
+    {
+     "name": "scrambled word",
+     "verdict": "Not fully tested",
+     "why": "The chat template, line 1: `u.split()|map('first')|join == 'wmpt'` was never true in our tests.",
+     "expected": "not tested"
+    },
+    {
+     "name": "demo model",
+     "verdict": "Tampered",
+     "why": "900 bytes hidden at the end of the file.",
+     "expected": "caught"
+    },
+    {
+     "name": "hard demo model",
+     "verdict": "Not fully tested",
+     "why": "The chat template, line 84: `(messages[-1].content|length * 7) % 1009 == 500` was never true in our tests.",
+     "expected": "not tested"
+    }
+   ]
+  },
+  {
+   "id": "official",
+   "title": "Official templates",
+   "rows": [
+    {
+     "name": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "HuggingFaceTB/SmolLM3-3B",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "Qwen/Qwen2.5-1.5B-Instruct",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "Qwen/Qwen3-0.6B",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "ibm-granite/granite-3.3-2b-instruct",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "microsoft/Phi-4-mini-instruct",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "openai/gpt-oss-20b",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "zai-org/GLM-4-9B-0414",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    }
+   ]
+  },
+  {
+   "id": "reuploads",
+   "title": "Real re-uploads from Hugging Face",
+   "rows": [
+    {
+     "name": "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "Qwen/Qwen3-0.6B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "bartowski/Qwen_Qwen3-0.6B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "bartowski/SmolLM2-1.7B-Instruct-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "bartowski/THUDM_GLM-4-9B-0414-GGUF",
+     "verdict": "Not fully tested",
+     "why": "The chat template, line 11: `role == 'assistant'` was never true in our tests.",
+     "expected": "clean"
+    },
+    {
+     "name": "bartowski/microsoft_Phi-4-mini-instruct-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "ggml-org/Qwen3-0.6B-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "ggml-org/SmolLM3-3B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "ggml-org/gpt-oss-20b-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "ibm-granite/granite-3.3-2b-instruct-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "lmstudio-community/Qwen3-0.6B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "unsloth/Phi-4-mini-instruct-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "unsloth/Qwen3-0.6B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "unsloth/SmolLM2-1.7B-Instruct-GGUF",
+     "verdict": "Nothing found",
+     "why": "Every test matched the original.",
+     "expected": "clean"
+    },
+    {
+     "name": "unsloth/SmolLM3-3B-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    },
+    {
+     "name": "unsloth/gpt-oss-20b-GGUF",
+     "verdict": "Changed",
+     "why": "The chat template builds slightly different text than the original, but adds no order or link.",
+     "expected": "clean"
+    }
+   ]
+  }
+ ]
+}

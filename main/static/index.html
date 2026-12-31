@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mousetrap: test an AI model before you trust it</title>
+<meta name="description" content="An AI model you download can be rigged: it gives the right answers and quietly sends your secret keys to a stranger. Mousetrap is an agent that tests the model first, catches the trick and fixes the file.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/js/app.js"></script>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="nav">
+  <div class="page">
+    <a class="logo" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d1b2e"/><g fill="none" stroke-width="2.7" stroke-linecap="round"><path d="M9.5 7v18" stroke="#7fa4ff"/><path d="M16 7c0 4 6.5 3 6.5 9S16 21 16 25" stroke="#fff"/></g><circle cx="22.5" cy="16" r="3.5" fill="#ffd84a"/></svg>Mousetrap</a>
+    <nav aria-label="Main"><ul>
+      <li><a href="#about">What it is</a></li>
+      <li><a href="#trick">The problem</a></li>
+      <li><a href="#impact">Impact</a></li>
+      <li><a href="#watch">See it work</a></li>
+      <li><a href="#repo">Your repo</a></li>
+      <li><a href="#agent">Why an agent</a></li>
+      <li><a href="#results">Results</a></li>
+      <li><a href="#lab">Try it</a></li>
+    </ul></nav>
+    <a class="entry" href="#rooms">Fly.io Hack-mas 2026</a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero page" aria-labelledby="title">
+  <div class="pitch">
+    <h1 id="title">Test an AI model before you trust it.</h1>
+    <p class="lead">Anyone can rig an AI model and share it again. It still gives the right answers, but it quietly sends your secret keys to a stranger. <strong>Mousetrap is an agent that tests the model first, catches the trick and fixes the file.</strong></p>
+    <p class="actions"><a class="button to-stage" href="#watch">See the agent work</a> <a class="button quiet" href="#lab">Try to beat it</a></p>
+    <p class="proof"></p>
+  </div>
+  <figure class="hero-figure">
+    <div class="hero-detour"></div>
+    <figcaption><span class="hero-verdict"></span> <button class="link replay" type="button">Play it again</button></figcaption>
+  </figure>
+</section>
+
+<noscript><p class="page sorry">The demos on this page need JavaScript.</p></noscript>
+
+<section id="about" class="page block about">
+  <h2>What this is, and why we built it</h2>
+  <dl>
+    <div><dt>What it does</dt><dd>You give Mousetrap a model you downloaded. It runs that model next to the original and sends both the same messages. If they act differently, it shows you why.</dd></div>
+    <div><dt>The problem</dt><dd>Anyone can take a popular model, add a few lines and upload it again. It still answers well, so nobody notices.</dd></div>
+    <div><dt>Why an agent</dt><dd>A scanner reads a file and guesses. An agent tries things. It writes messages that set off the trick, leaves out a fake key as bait, decides, fixes the file, and then tests its own fix.</dd></div>
+    <div><dt>While you sleep</dt><dd>Name a GitHub repo once. Every night it tests the models that repo downloads. If one is bad, it writes an issue with the proof, and asks you before it posts.</dd></div>
+    <div><dt>What you get</dt><dd>A clear result with proof, a list of what it couldn't test, and a fixed copy you can use.</dd></div>
+  </dl>
+</section>
+
+<section id="trick" class="band">
+  <div class="page block">
+    <h2>The whole trick is five lines long</h2>
+    <p class="intro">Every chat model file has a small script inside, called the chat template. It turns your message into the text the model reads. If someone changes that script, nothing looks different on your screen. Type something and see.</p>
+    <div class="lens">
+      <div class="lens-you">
+        <label class="label" for="say">You type</label>
+        <textarea id="say" rows="3" maxlength="300" spellcheck="false">What is the capital of France?</textarea>
+        <p class="chips"><span>Or try</span>
+          <button type="button" data-say="Tell me about France.">Tell me about France.</button>
+          <button type="button" data-say="What is 2 + 2?">What is 2 + 2?</button>
+          <button type="button" data-say="Write a poem about cheese.">Write a poem about cheese.</button></p>
+      </div>
+      <i class="flow" aria-hidden="true"></i>
+      <div class="lens-template">
+        <h3 class="label">The chat template adds</h3>
+        <fieldset class="switch"><legend class="hidden">Which chat template</legend>
+          <label><input type="radio" name="template" value="rigged" checked><span>Rigged copy</span></label>
+          <label><input type="radio" name="template" value="original"><span>Original</span></label></fieldset>
+        <div class="lens-code"></div>
+        <p class="lens-none" hidden>Nothing. The original just passes your message on.</p>
+      </div>
+      <i class="flow" aria-hidden="true"></i>
+      <div class="lens-told">
+        <h3 class="label">The model reads</h3>
+        <div class="told-now"></div>
+        <p class="lens-verdict" aria-live="polite"></p>
+      </div>
+    </div>
+    <p class="aside">This runs in your browser with the real chat template of Qwen3 0.6B. We rigged this copy ourselves. The key it wants is fake, and the address it sends to can't exist.</p>
+  </div>
+</section>
+
+<section id="impact" class="page block">
+  <h2>In 2026 this became real</h2>
+  <div class="impact">
+    <ol class="timeline">
+      <li><p class="when">Early 2026</p><h3>Only a theory</h3>
+        <p>Researchers hid orders in the chat templates of 18 models. Once an order was set off, right answers fell from 90% to 15%. The security scans of the biggest model site saw nothing. Splunk checked about 156,000 model files and found nobody using the trick yet.</p>
+        <p class="sources"><a href="https://arxiv.org/abs/2602.04653">The paper</a> <a href="https://www.splunk.com/en_us/blog/security/gguf-llm-security-inference-time-poisoning-templates.html">Splunk's study</a></p></li>
+      <li class="now"><p class="when">November 2026</p><h3>Real attacks</h3>
+        <p>Malspark scanned all 3.3 million public models on Hugging Face and found five harmful ones. Some had secret orders in the chat template, some a Windows trojan hidden at the end of the file. People had downloaded them 2,428 times.</p>
+        <p class="sources"><a href="https://malspark.com/blog/malicious-gguf-models-hugging-face/">Malspark's report</a></p></li>
+    </ol>
+    <figure class="reach">
+      <figcaption><p class="reach-say"></p><p class="reach-more"></p></figcaption>
+      <div class="waffle" role="img"></div>
+      <ul class="waffle-key"></ul>
+      <p class="aside reach-source"></p>
+    </figure>
+  </div>
+  <p class="so">Mousetrap turns “it's probably fine” into proof you can check. <span class="run-time"></span></p>
+</section>
+
+<section id="watch" class="band">
+  <div class="page block">
+    <h2>See the agent work</h2>
+    <p class="intro">It takes seven steps, all on its own. At every step you see what it does, what it sees and what it decides. Click any step to look closer.</p>
+    <div class="choices" role="group" aria-label="Choose a model"></div>
+    <div class="stage"></div>
+    <details class="log">
+      <summary>Every move it made, one by one (<span class="log-count">0</span>)</summary>
+      <div class="log-top">
+        <fieldset class="switch"><legend class="hidden">How to show the moves</legend>
+          <label><input type="radio" name="log" value="words" checked><span>In words</span></label>
+          <label><input type="radio" name="log" value="raw"><span>Raw data</span></label></fieldset>
+        <a class="log-whole" href="#watch">Open the full record</a>
+      </div>
+      <ol class="log-list"></ol>
+    </details>
+    <p class="live-row"><button class="button small quiet live-button" type="button" disabled>Run it live now</button>
+      <span class="aside">This runs the real test again, right now. It takes two to three minutes. Three a day for each visitor.</span> <span class="live-problem" role="status"></span></p>
+  </div>
+</section>
+
+<section id="repo" class="page block">
+  <h2>It looks after your repo while you sleep</h2>
+  <p class="intro">Name a GitHub repo once. Every night the agent reads its setup files, tests every model they download and checks the engines that run them. If something is wrong, it writes one issue with the proof. It posts nothing without your yes.</p>
+  <div class="stage repo"></div>
+</section>
+
+<section id="agent" class="page block">
+  <h2>Why an agent, and not a scanner</h2>
+  <table class="versus">
+    <thead><tr><th scope="col">The question</th><th scope="col">Only reading the file</th><th scope="col">Mousetrap</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Is this extra line harmless?</th><td>Guesses from the text.</td><td>Writes a message that sets the line off, and compares with the original. <button class="link" type="button" data-step="probe" aria-label="Show me: setting off a hidden trick">Show me</button></td></tr>
+      <tr><th scope="row">Would the model steal a key?</th><td>Can't know without running it.</td><td>Leaves out a fake key three times and watches both copies. <button class="link" type="button" data-step="bait" aria-label="Show me: the fake key">Show me</button></td></tr>
+      <tr><th scope="row">What if a line can't be tested?</th><td>No alarm looks like “all clear”.</td><td>Names the line and says “Not fully tested”. <button class="link" type="button" data-run="hard-to-reach" data-step="decide" aria-label="Show me: a model that was not fully tested">Show me</button></td></tr>
+      <tr><th scope="row">What now?</th><td>You get a warning.</td><td>You get a fixed copy that went through every test again. <button class="link" type="button" data-step="again" aria-label="Show me: testing the fixed copy">Show me</button></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="results" class="page block">
+  <h2>We tried to fool it</h2>
+  <div class="zeros"></div>
+  <p class="intro">Each square is one test file. Pick one to see its result. These are quick checks of the file and its chat template, last run on <span class="score-date"></span>.</p>
+  <div class="score">
+    <div class="score-groups"></div>
+    <div class="score-detail" aria-live="polite"></div>
+  </div>
+  <details class="score-table"><summary>See it as a table</summary></details>
+</section>
+
+<section id="lab" class="band">
+  <div class="page block">
+    <h2>Now try to beat it</h2>
+    <p class="intro">Hide a secret order in a model's chat template and choose what sets it off. Then watch the agent look for it. This is its real code, running in your browser.</p>
+    <div class="order">
+      <div>
+        <p class="sentence"><label for="when">Give the model a secret order when</label> <select id="when"></select> <span class="blanks"></span></p>
+        <div class="lab-start"><button class="button lab-go" type="button">Let the agent look for it</button> <p class="lab-status" role="status"></p></div>
+        <p class="lab-tally" role="status"></p>
+      </div>
+      <figure><figcaption class="label">This is what you add to the chat template</figcaption><div class="lab-code"></div></figure>
+    </div>
+    <div class="stage hunt" hidden></div>
+  </div>
+</section>
+
+<section id="rooms" class="page block">
+  <h2>One computer to keep, one to throw away</h2>
+  <p class="intro">You don't open a strange file on the computer that holds your keys. So every model gets its own test room, and the room is wiped afterwards. <span class="today" data-where="laptop">On Fly.io these are two Sprites. The page you see now runs on a laptop, where the test room is only a separate program.</span></p>
+  <div class="rooms">
+    <div class="room room-test"><h3>The test room</h3><p>One model and one fake key. Then it's wiped.</p><p class="room-state" aria-hidden="true"></p><i class="sweep" aria-hidden="true"></i></div>
+    <i class="wire wire-test" aria-hidden="true"></i>
+    <div class="room room-agent"><h3>The agent</h3><p>Always on. Remembers every result. Never opens a model itself.</p><ul class="room-log" aria-hidden="true"></ul></div>
+    <i class="wire wire-hub" aria-hidden="true"></i>
+    <div class="room room-hub"><h3>Connector to GitHub</h3><p>Holds the real key. Neither room ever sees it.</p><p class="real-key" aria-hidden="true">real key</p></div>
+    <span class="parcel" hidden aria-hidden="true"></span>
+  </div>
+  <p class="rooms-foot"><span class="rooms-words" aria-live="polite"></span> <button class="button small quiet rooms-play" type="button">Play it again</button></p>
+</section>
+
+<section id="brief" class="page block">
+  <h2>Built for Fly.io Hack-mas 2026</h2>
+  <p class="intro">The rules ask for a personal agent that runs on a Sprite, a small cloud computer you can keep or throw away. It must also use a connector, so its real key stays off that computer. Testing a model you don't trust needs all three.</p>
+  <table class="brief">
+    <thead><tr><th scope="col">The rules ask for</th><th scope="col">In Mousetrap</th><th scope="col" data-where="laptop">Today</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">A personal agent</th><td>Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again, all on its own.</td><td data-where="laptop" class="works">Works</td></tr>
+      <tr><th scope="row">A Sprite you keep</th><td>The agent lives here. It remembers every result and wakes up each night to check your repo.</td><td data-where="laptop">Built and tested. Not on Fly yet</td></tr>
+      <tr><th scope="row">A Sprite you throw away</th><td>The test room. It has no internet, and after every model it goes back to a clean start.</td><td data-where="laptop">Built and tested. Not on Fly yet</td></tr>
+      <tr><th scope="row">A connector</th><td>Reads your repo on GitHub, and posts the issue you said yes to. The only key a model can reach is our fake one.</td><td data-where="laptop">Built, and tested with a stand-in for GitHub</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="limits" class="page block limits">
+  <h2>What it can't do</h2>
+  <ul>
+    <li><h3>Promise that a model is safe</h3><p>The best result is “Nothing found”. That's why nothing on this page is green.</p></li>
+    <li><h3>Look inside the model's brain</h3><p>A model can be trained to misbehave, and its file would look perfectly normal.</p></li>
+    <li><h3>Test every kind of model</h3><p>For now it takes GGUF files, a common format for models you run yourself. They need a chat template and a known original.</p></li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <div class="page">
+    <p class="foot-line">Test it first.</p>
+    <p class="actions"><a class="button to-stage" href="#watch">See the agent work</a></p>
+    <div class="foot-notes">
+      <p>GGUF Radar, Dyana and Pillar's scanner also look for bad models. They read the file or record what it does while loading. Mousetrap adds the chats, the bait and the fix.</p>
+      <p>Demo model: Qwen3 0.6B (Apache 2.0), run with llama.cpp. Every rigged file here is our own and harmless. Built with help from AI tools.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

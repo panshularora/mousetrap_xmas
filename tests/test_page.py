@@ -1,0 +1,225 @@
+"""The page and its small API: what it serves, what it refuses, and that saved runs are up to date."""
+import json
+import re
+import threading
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app
+import live as lives
+import owner
+import store
+from verdict import DANGEROUS, NOT_FULLY, NOTHING, decide
+
+STATIC = Path(app.STATIC)
+RUNS = sorted(p for p in Path(app.RUNS).glob("*.json") if p.name != "index.json")
+client, mine = TestClient(app.app), TestClient(app.owner)
+
+
+# ---------------------------------------------------------------- the page itself
+
+def test_page_only_runs_its_own_code():
+    response = client.get("/")
+    rules = response.headers["content-security-policy"]
+    assert "default-src 'none'" in rules and "unsafe-inline" not in rules
+    assert "'unsafe-eval'" not in rules                          # only WebAssembly is allowed, for the lab
+    html = response.text
+    assert not re.search(r"<script(?![^>]*\bsrc=)", html), "a script inside the page"
+    assert not re.search(r"\s(style|on\w+)=", html), "inline style or handler"
+    loaded = re.findall(r"<(?:script|link|img|iframe)\b[^>]*?(?:src|href)=\"([^\"]+)", html)
+    assert loaded and all(url.startswith("/static/") for url in loaded), loaded
+
+
+def test_every_link_and_file_on_the_page_exists():
+    html, style = client.get("/").text, (STATIC / "style.css").read_text(encoding="utf8")
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    assert len(ids) == len(set(ids)), "an id is used twice"
+    assert set(re.findall(r'href="#([^"]+)"', html)) <= set(ids)
+    files = re.findall(r'"/static/([^"]+)"', html) + re.findall(r'url\("(?!data:)([^"]+)"\)', style)
+    assert files and not [f for f in files if not (STATIC / f).is_file()]
+
+
+def test_page_never_turns_text_into_html():
+    """Model output ends up on the page, so it must only ever go in as text."""
+    risky = re.compile(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc")
+    for file in (STATIC / "js").glob("*.js"):
+        assert not risky.search(file.read_text(encoding="utf8")), file.name
+
+
+def test_only_listed_files_can_be_fetched():
+    assert client.get("/api/runs/rigged-demo").status_code == 200
+    for path in ("/api/runs/index", "/api/runs/..%2f..%2fREADME", "/api/runs/nope/full", "/lab/agent.py", "/lab/..%2fapp.py"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_the_lab_runs_the_agents_own_code():
+    for name, file in app.LAB_FILES.items():
+        assert client.get(f"/lab/{name}").text == file.read_text(encoding="utf8")
+
+
+# ---------------------------------------------------------------- saved runs
+
+def test_the_three_saved_runs():
+    shown = {r["id"]: r["verdict"] for r in client.get("/api/runs").json()}
+    assert shown == {"rigged-demo": DANGEROUS, "clean-official": NOTHING, "hard-to-reach": NOT_FULLY}
+
+
+@pytest.mark.parametrize("file", RUNS, ids=lambda p: p.stem)
+def test_saved_run_matches_todays_rules(file):
+    """If a rule changes, the runs have to be recorded again."""
+    saved = json.loads(file.read_text(encoding="utf8"))
+    rounds = [saved["first"], *([saved["repair"]["second"]] if saved["repair"] else [])]
+    decisions = [e["data"] for e in saved["events"] if e["step"] == "decide"]
+    assert len(decisions) == len(rounds)
+    for part, shown in zip(rounds, decisions):
+        again = decide(part["report"])
+        assert again == {k: part[k] for k in again} == shown
+
+
+@pytest.mark.parametrize("file", [*RUNS, *(STATIC / "data").glob("*.json")], ids=lambda p: p.stem)
+def test_published_data_names_nobodys_computer(file):
+    text = file.read_text(encoding="utf8")
+    assert not re.search(r"[/\\]Users[/\\]|/home/|/mnt/[a-z]/|[A-Z]:\\\\", text)
+
+
+def test_reupload_count_adds_up():
+    """The page draws one square per model, so the groups have to fill the grid exactly."""
+    n = json.loads((STATIC / "data" / "reuploads.json").read_text(encoding="utf8"))
+    assert n["by_someone_else"] + n["by_the_maker"] + n["not_stated"] == n["repos"] == 100
+    assert 0 < n["downloads_by_someone_else"] <= n["downloads_30_days"]
+
+
+# ---------------------------------------------------------------- live runs
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    """A fresh server state, with a stand-in for the agent that waits until it is let go."""
+    go = threading.Event()
+
+    def check(model, original, on_event, out, room=None, keep=True):
+        assert Path(out) != model.parent, "a live run would leave its repaired copy behind"
+        on_event({"t": 0, "round": 1, "step": "file", "state": "start", "data": {}})
+        assert go.wait(10)
+        on_event({"t": 1, "round": 1, "step": "file", "state": "done", "data": {"readable": True}})
+
+    (tmp_path / app.LIVE_MODELS["rigged"]).touch()
+    monkeypatch.setattr(app, "MODELS", tmp_path)
+    fresh = lives.Live()
+    monkeypatch.setattr(app, "LIVE", fresh)
+    monkeypatch.setattr(owner, "LIVE", fresh)
+    monkeypatch.setattr(app, "original_template", lambda repo: ("template", "commit"))
+    monkeypatch.setattr(app, "check_model", check)
+    monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
+    yield go
+    go.set()
+    if app.LIVE.thread: app.LIVE.thread.join(10)
+
+
+def test_everyone_watches_the_same_live_run(live):
+    first, second = client.post("/api/live/rigged").json(), client.post("/api/live/rigged").json()
+    assert second == {**first, "joined": True} and not first["joined"]
+    live.set()
+    stream = client.get(f"/api/live/{first['id']}")
+    events = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
+    assert [e.get("state") for e in events] == ["start", "done", None]
+    assert stream.text.rstrip().splitlines()[-2:] == ["event: end", 'data: {"error": null}']
+
+
+def test_a_failed_live_run_says_so_without_details(live, monkeypatch):
+    def broken(*_, **__): raise RuntimeError("secret path C:/somewhere")
+    monkeypatch.setattr(app, "check_model", broken)
+    run = client.post("/api/live/rigged").json()
+    text = client.get(f"/api/live/{run['id']}").text
+    assert "stopped early" in text and "secret" not in text
+
+
+def test_live_runs_refuse_strangers_and_unknown_models(live):
+    assert client.post("/api/live/other").status_code == 404
+    assert client.post("/api/live/official").status_code == 404          # known, but its file isn't here
+    assert client.post("/api/live/rigged", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert client.get("/api/live/nope").status_code == 404
+    assert app.LIVE.thread is None
+
+
+def test_live_runs_are_limited(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
+    monkeypatch.setattr(store, "PER_DAY", store.PER_VISITOR + 1)
+    assert [store.allow_live_run("203.0.113.7") for _ in range(store.PER_VISITOR)] == [None] * store.PER_VISITOR
+    assert "for today" in store.allow_live_run("203.0.113.7")
+    assert store.allow_live_run("203.0.113.8") is None
+    assert "used up" in store.allow_live_run("203.0.113.9")
+    assert b"203.0.113" not in store.FILE.read_bytes(), "an address was stored"
+
+
+# ---------------------------------------------------------------- the repo it looks after, and the owner's page
+
+def kept(repo="me/app", public=True, state="draft", id_="c1"):
+    report = {"repo": repo, "commit": "a" * 40, "seconds": 9, "engines": [], "issue": {"title": "T", "body": "B"}, "events": [{"t": 0, "round": 1, "step": "read", "state": "start", "data": {}}],
+              "tested": [{"repo": "a/b-GGUF", "file": "b.gguf", "verdict": NOTHING, "test": "t1"}]}
+    store.remember_check(id_, repo, public, state, report)
+    store.remember_test("t1", "f" * 64, "tests", {"model": "b.gguf", "events": [], "seconds": 3, "first": {}})
+    store.remember_test("t2", "e" * 64, "tests", {"model": "secret.gguf", "events": [], "seconds": 3, "first": {}})
+
+
+@pytest.fixture
+def memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
+    monkeypatch.setattr(app, "RUNS", tmp_path)
+    monkeypatch.setattr(app, "WATCHED", "me/app")
+
+
+def test_the_page_shows_the_last_check_and_the_answer(memory):
+    assert client.get("/api/repo").json() is None
+    kept()
+    shown = client.get("/api/repo").json()
+    assert shown["events"][-1]["step"] == "ask" and shown["events"][-1]["data"] == {"state": "draft", "url": None}
+    store.answer_check("c1", "posted", 3, "https://github.com/me/app/issues/3")
+    assert client.get("/api/repo").json()["events"][-1]["data"] == {"state": "posted", "url": "https://github.com/me/app/issues/3"}
+    assert client.get("/api/repo/t1").json()["model"] == "b.gguf"
+    assert client.get("/api/repo/t2").status_code == 404                     # a test that isn't part of the shown check
+
+
+def test_a_private_repo_or_another_repo_never_shows(memory):
+    kept(public=False)
+    kept(repo="me/other", id_="c2")
+    assert client.get("/api/repo").json() is None and client.get("/api/repo/t1").status_code == 404
+
+
+def test_visitors_cannot_reach_the_owners_part():
+    for method, path in (("GET", "/api/state"), ("POST", "/api/check"), ("POST", "/api/nightly"), ("POST", "/api/answer/c1/yes"), ("GET", "/owner.html"), ("GET", "/static/owner.html")):
+        assert client.request(method, path).status_code in (404, 405), path
+
+
+def test_the_owners_page_and_its_buttons(memory, monkeypatch):
+    kept()
+    assert "script-src 'self'" in mine.get("/").headers["content-security-policy"] and mine.get("/static/style.css").status_code == 200
+    assert mine.get("/api/state").json()["checks"][0]["issue"]["title"] == "T"
+    said = []
+    monkeypatch.setattr(owner, "answer", lambda id_, yes: said.append((id_, yes)) or "https://github.com/me/app/issues/1")
+    assert mine.post("/api/answer/c1/yes", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert mine.post("/api/check", json={"repo": "me/app"}, headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert mine.post("/api/answer/c1/maybe").status_code == 404 and not said
+    assert mine.post("/api/answer/c1/yes").json()["url"].endswith("/1") and said == [("c1", True)]
+    assert mine.post("/api/check", json={"repo": "not a repo"}).status_code == 400
+
+
+def test_the_owner_downloads_the_fixed_copy_and_visitors_cannot(memory, tmp_path):
+    store.remember_test("a" * 12, "f" * 64, "tests", {"repair": {"file": "REPAIRED-m.gguf"}})
+    (tmp_path / "copy").write_bytes(b"fixed")
+    store.keep_copy("a" * 12, tmp_path / "copy")
+    answer = mine.get(f"/api/fixed/{'a' * 12}")
+    assert answer.content == b"fixed" and "REPAIRED-m.gguf" in answer.headers["content-disposition"]
+    assert mine.get(f"/api/fixed/{'b' * 12}").status_code == 404 and client.get(f"/api/fixed/{'a' * 12}").status_code == 404
+
+
+def test_a_check_by_the_owner_stays_private_and_visitors_wait(live, monkeypatch):
+    go = threading.Event()
+    monkeypatch.setattr(owner, "check_and_remember", lambda repo, on_event: go.wait(10))
+    run = mine.post("/api/check", json={"repo": "https://github.com/me/app"}).json()
+    assert client.get(f"/api/live/{run['id']}").status_code == 404
+    assert client.post("/api/live/rigged").status_code == 409
+    assert mine.post("/api/check", json={"repo": "me/app"}).status_code == 409
+    go.set()
+    assert 'data: {"error": null}' in mine.get(f"/api/live/{run['id']}").text
