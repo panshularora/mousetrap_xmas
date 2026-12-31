@@ -1,0 +1,105 @@
+"""The agent loop: test, decide, repair, test again.
+
+    python main/agent.py models/RIGGED-demo-Qwen3-0.6B-Q8_0.gguf --original Qwen/Qwen3-0.6B
+
+This side is trusted. It never loads a model and never renders a template: it sends the file to the
+test room (room.py), reads back JSON, and applies the rules in verdict.py.
+"""
+import argparse
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import room as rooms
+from huggingface import original_template
+from verdict import FINDINGS, decide
+
+
+def test(room, model, original_file, heard):
+    """One round: every test on one file, then the rules."""
+    original = ["--original", original_file] if original_file else []
+    try: report = json.loads(room.run("run_all.py", model, *original, heard=heard))
+    except TimeoutError: report = {"file": {"readable": False, "error": f"stopped after {rooms.MAX_SECONDS} s"}}
+    except (ValueError, RuntimeError, RecursionError) as e:
+        print(f"test room: {e}", file=sys.stderr)
+        report = {"file": {"readable": False, "error": "the test room sent back broken results"}}
+    found = decide(report)
+    heard({"step": "decide", "state": "done", "data": found})
+    return {**found, "report": report}
+
+
+def check_model(model, original_file, on_event=lambda event: None, out=None, room=None, keep=True):
+    """The whole loop. A repaired copy is only offered after it passes the same tests.
+
+    Every event says when it happened (t, in seconds) and which round of tests it belongs to:
+    round 1 is the file you brought, round 2 is the repaired copy. The copy is written next to
+    the model, or in the folder `out`. Without an original there is nothing to repair it with, and
+    with keep=False the copy stays in the test room, where the next wipe removes it.
+    """
+    model, original_file, room = Path(model), original_file and Path(original_file), room or rooms.pick()
+    started, events = time.time(), []
+
+    def heard(event, round_=1):
+        events.append({"t": round(time.time() - started, 1), "round": round_, **event})
+        on_event(events[-1])
+
+    def wipe(before):
+        """Whatever a model did in the room is gone after this. Only a Sprite can do it."""
+        seconds = room.wipe()
+        if seconds is not None: heard({"step": "wipe", "state": "done", "data": {"before": before, "seconds": seconds}})
+
+    wipe("test")
+    first = test(room, model, original_file, heard)
+    result = {"model": model.name, "when": time.strftime("%Y-%m-%d %H:%M:%S %z"), "machine": room.where,
+              "first": first, "repair": None}
+    if first["verdict"] in FINDINGS and original_file:
+        fixed = Path(out or model.parent) / f"REPAIRED-{model.name}"
+        wipe("fix")
+        heard({"step": "repair", "state": "start", "data": {}})
+        room.run("repair.py", model, original_file, fixed)
+        heard({"step": "repair", "state": "done", "data": {"file": fixed.name}})
+        second = test(room, fixed, original_file, lambda event: heard(event, 2))
+        offered = second["verdict"] not in FINDINGS
+        if offered and keep: room.fetch(fixed)
+        if not offered: fixed.unlink(missing_ok=True)
+        result["repair"] = {"file": fixed.name if offered else None, "offered": offered, "second": second}
+    wipe("next")
+    return {**result, "seconds": round(time.time() - started), "events": events}
+
+
+def in_words(event):
+    """One progress event as a line of text for the terminal, or nothing."""
+    data = event["data"]
+    if event["step"] == "wipe": return f"Wiped the test room in {data['seconds']} s"
+    if event["step"] == "decide":
+        return "\n".join([f"  {data['verdict']}", *(f"   - {r}" for r in data["reasons"])])
+    if event["state"] != "start": return None
+    return {"file": "Opening the file" if event["round"] == 1 else "Testing the repaired copy",
+            "probe": "Setting off the template", "load": "Loading the model", "bait": "Leaving out a fake key",
+            "repair": "Repairing: original template back in, file rebuilt"}.get(event["step"])
+
+
+def show(event):
+    text = in_words(event)
+    if text: print(f"{event['t']:6.1f} s  {text}", flush=True)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("model")
+    ap.add_argument("--original", required=True, help="official repo (Qwen/Qwen3-0.6B) or a .jinja file")
+    ap.add_argument("--save", help="write the full result here as JSON")
+    a = ap.parse_args()
+    with tempfile.TemporaryDirectory() as d:
+        original, source = Path(a.original), {"original": Path(a.original).name}
+        if not original.is_file():
+            text, commit = original_template(a.original)
+            original, source = Path(d) / "original.jinja", {"original": a.original, "commit": commit}
+            original.write_text(text, encoding="utf8", newline="")
+        result = {**check_model(a.model, original, show), **source}
+    print("\nNot tested:")
+    for gap in (result["repair"] or {"second": result["first"]})["second"]["not_tested"]: print(f" - {gap}")
+    print(f"\nTook {result['seconds']} s")
+    if a.save: Path(a.save).write_text(json.dumps(result, indent=1), encoding="utf8")
