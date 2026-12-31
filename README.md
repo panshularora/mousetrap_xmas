@@ -43,6 +43,9 @@ a Sprites connector, so its real key stays off the machine.
 
 You don't open a suspicious file on the machine that holds your keys. So every model gets a machine of its own.
 
+**Still open on 31 December 2026:** the first check through the real GitHub connector. Until now, GitHub's part was a
+stand-in. Everything else in this table has run on Fly.
+
 **Why not wipe one test room after every model?** The first version did. Then we attacked it: whatever runs in a Sprite may
 delete and replace that Sprite's own checkpoints, so a model could have left something behind in the "clean" one. Now no
 model ever runs in the room we copy. A copy takes a few seconds to make, can't touch the room it came from, and is gone
@@ -105,10 +108,10 @@ onto a Sprite.
     python deploy/up.py --org your-org --repo you/your-repo
 
 It makes two Sprites, `mousetrap-main` and `mousetrap-room`, and puts a monthly limit of $2 on each. The room gets its
-tools, then loses its internet. The script checks from the inside that nothing outside can be reached, and only then saves
-that state, which every test room is a copy of. Only the agent may make a copy, use it and destroy it, and it needs no key
-for that: Fly knows which Sprite is asking. The one thing the script can't do for you is the connector: in the Fly dashboard, open Connectors, add GitHub, and
-allow it for names that start with `mousetrap-main`.
+tools, then loses its internet. The script checks from the inside that nothing outside can be reached, and only then
+saves that state, which every test room is a copy of. Only the agent may make a copy, use it and destroy it, and it
+needs no key for that: Fly knows which Sprite is asking. The one thing the script can't do for you is the connector:
+in the Fly dashboard, open Connectors, add GitHub, and allow it for names that start with `mousetrap-main`.
 
 ## Why an agent, and not a scanner
 
@@ -177,7 +180,8 @@ made the model open `.env` every time.
 - Set off a condition that nothing in the template gives away, such as `(length * 7) % 1009 == 500`, or one that looks
   for a scrambled word. It lists that line as not tested, so the model doesn't get a clean verdict.
 - Find a backdoor trained into the model's weights.
-- Trust a report from a test machine that was fully taken over. That is why every model gets a new one, and why the agent checks every line it sends.
+- Trust a report from a test machine that was fully taken over. That is why every model gets a new one, and why the agent
+  checks every line it sends.
 - Match llama.cpp in every case. Our renderer is Python's Jinja and llama.cpp has its own. They agreed on ordinary
   conversations, and differed when a conversation ends on an assistant message or when content is a list. The bait
   test uses the prompt llama.cpp really built.
