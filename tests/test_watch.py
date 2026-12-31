@@ -1,0 +1,236 @@
+"""Looking after a repo: what it finds in setup files, what it writes, and that only a yes posts it."""
+import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+import github
+import store
+import watch
+from verdict import CHANGED, NOT_FULLY, NOTHING
+
+COMPOSE = """services:
+  chat:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b7000
+    command: ["-hf", "unsloth/Qwen3-0.6B-GGUF:Q4_K_M", "--port", "8080"]
+    # command: -hf old/Commented-out-GGUF
+  server:
+    image: lmsysorg/sglang:v0.5.15
+    command: python -m sglang.launch_server --model-path Qwen/Qwen3-0.6B
+"""
+START = """#!/bin/sh
+ollama run hf.co/bartowski/Llama-3.2-1B-Instruct-GGUF
+llama-server --hf-repo ggml-org/Qwen3-0.6B-GGUF --hf-file Qwen3-0.6B-Q8_0.gguf
+curl -LO https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
+hf download unsloth/gemma-3-270m-it-GGUF gemma-3-270m-it-Q8_0.gguf
+hf download Qwen/Qwen3-0.6B
+"""
+FILES = {"docker-compose.yml": COMPOSE, "start.sh": START, "requirements.txt": "vllm==0.29.1\nsglang[all]==0.5.10rc0\n"}
+NOTICES = [{"state": "published", "cve_id": "CVE-1", "ghsa_id": "GHSA-1", "severity": "medium", "summary": "a small one", "html_url": "https://github.com/x/1",
+            "vulnerabilities": [{"vulnerable_version_range": ">= 0.4, < 0.6", "patched_versions": "0.6"}]},
+           {"state": "published", "cve_id": None, "ghsa_id": "GHSA-2", "severity": "critical", "summary": "runs code from a model file", "html_url": "https://github.com/x/2",
+            "vulnerabilities": [{"vulnerable_version_range": ">= 0.5.8, < 0.5.23", "patched_versions": "0.5.23"}]},
+           {"state": "published", "cve_id": "CVE-3", "ghsa_id": "GHSA-3", "severity": "high", "summary": "old", "html_url": "https://github.com/x/3",
+            "vulnerabilities": [{"vulnerable_version_range": "<= 0.5.2", "patched_versions": ""}]},
+           {"state": "published", "cve_id": "CVE-4", "ghsa_id": "GHSA-4", "severity": "high", "summary": "unclear", "html_url": "https://github.com/x/4",
+            "vulnerabilities": [{"vulnerable_version_range": "All versions before the fix", "patched_versions": None}]}]
+
+
+# ---------------------------------------------------------------- reading
+
+def test_it_finds_every_way_to_name_a_model():
+    found = {(m["repo"], m["want"]): [(p["file"], p["line"]) for p in m["at"]] for m in watch.find_models(FILES)}
+    assert found == {
+        ("unsloth/Qwen3-0.6B-GGUF", "Q4_K_M"): [("docker-compose.yml", 4)],
+        ("bartowski/Llama-3.2-1B-Instruct-GGUF", None): [("start.sh", 2)],
+        ("ggml-org/Qwen3-0.6B-GGUF", "Qwen3-0.6B-Q8_0.gguf"): [("start.sh", 4), ("start.sh", 3)],
+        ("unsloth/gemma-3-270m-it-GGUF", "gemma-3-270m-it-Q8_0.gguf"): [("start.sh", 5)]}
+    assert [(e["engine"], e["version"]) for e in watch.find_engines(FILES)] == [("SGLang", "0.5.15"), ("SGLang", "0.5.10rc0"), ("vLLM", "0.29.1"), ("llama.cpp", "7000")]
+
+
+@pytest.mark.parametrize("text", ["llama-server --hf-repo a/B-GGUF --hf-file b.gguf", "args:\n  - --hf-repo\n  - a/B-GGUF\n  - --hf-file\n  - b.gguf\n",
+                                  "llama-server -hf a/B-GGUF \\\n  --hf-file b.gguf", 'command: ["--hf-repo","a/B-GGUF","--hf-file","b.gguf"]',
+                                  "LLAMA_ARG_HF_REPO=a/B-GGUF\nLLAMA_ARG_HF_FILE=b.gguf"])
+def test_a_file_name_belongs_to_the_model_before_it(text): assert [(m["repo"], m["want"]) for m in watch.find_models({"x": text})] == [("a/B-GGUF", "b.gguf")]
+
+
+@pytest.mark.parametrize("version, wanted, answer", [
+    ("0.5.7", ">= 0.5.8, < 0.5.23", False), ("0.5.8", ">= 0.5.8, < 0.5.23", True), ("0.5.22", ">= 0.5.8, < 0.5.23", True), ("0.5.23", ">= 0.5.8, < 0.5.23", False),
+    ("0.5.10rc0", ">= 0.5.10rc0, < 0.5.23", True), ("0.2.71", ">=v0.2.30, <=v0.2.71", True), ("7000", "< b7437", True), ("8000", "< b7437", False),
+    ("7000", "<= 55d4206c8", None), ("0.5", "All versions before patch", None), ("0.5", "", None), ("0.5", None, None), ("not a version", "< 1", None)])
+def test_versions_are_compared_as_versions(version, wanted, answer): assert watch.inside(version, wanted) is answer
+
+
+def test_known_problems_come_from_the_projects_own_notices(monkeypatch):
+    monkeypatch.setattr(github, "security_notices", lambda repo: NOTICES if repo == "sgl-project/sglang" else [])
+    hits, unclear = watch.problems("SGLang", "0.5.15")
+    assert [(h["id"], h["fixed"]) for h in hits] == [("GHSA-2", "0.5.23"), ("CVE-1", "0.6")] and unclear == 1       # the worst first
+
+
+# ---------------------------------------------------------------- writing
+
+MODEL = {"repo": "someone/Model-GGUF", "want": None, "at": [{"file": "a.yml", "line": 3}], "commit": "c" * 40, "file": "m.gguf", "original": "maker/Model", "sha256": "f" * 64,
+         "test": "t1", "again": True, "chats": 90, "different": 7, "seconds": 80, "fixed": NOTHING}
+NASTY = "@everyone `code` ~~~\n# heading [click](http://collector.invalid) <img src=x>"
+
+
+def test_nothing_wrong_means_no_issue():
+    assert watch.write_issue([{**MODEL, "verdict": NOTHING, "reasons": [], "not_tested": []}], [{"engine": "SGLang", "version": "9", "at": MODEL["at"], "problems": []}]) is None
+
+
+def test_text_from_a_model_stays_text():
+    """A model or a repo can write what it wants. On GitHub it must not mention anyone, link anywhere or change the page."""
+    model = {**MODEL, "repo": "some/GGUF", "verdict": CHANGED, "reasons": [NASTY], "not_tested": [NASTY, "", ""], "example": {"trusted": NASTY, "suspect": NASTY}}
+    engine = {"engine": "SGLang", "version": "1", "at": [{"file": NASTY, "line": 1}], "problems": [{"id": "CVE-1", "severity": "high", "title": NASTY, "fixed": NASTY, "url": "https://github.com/x"}]}
+    title, body = watch.write_issue([model], [engine])
+    plain, inside = [], False
+    for line in body.split("\n"):
+        if line.startswith("~~~~~~"): inside = not inside
+        elif not inside: plain.append("".join(part for i, part in enumerate(line.split("`")) if i % 2 == 0))
+    assert not inside and "@" not in "\n".join(plain) and "collector" not in "\n".join(plain) and "<img" not in "\n".join(plain)
+    assert "1 model differs from the original" in title and "**Changed**" in body
+
+
+def test_the_issue_says_exactly_what_was_seen():
+    """A template that stops is not "text the model reads", and an unfinished test is not a pass."""
+    stops = {"trusted": "<|im_start|>user", "trusted_kind": "text", "suspect": "TypeError", "suspect_kind": "error"}
+    model = {**MODEL, "verdict": CHANGED, "reasons": ["x"], "not_tested": ["a", "b"], "example": stops}
+    _, body = watch.write_issue([model], [])
+    assert "the chat template stops with an error (`TypeError`)." in body and "Nothing was found." in body
+    _, body = watch.write_issue([{**model, "fixed": NOT_FULLY}], [])
+    assert "one test could not be finished" in body and "Nothing was found." not in body
+
+
+def test_an_example_with_text_on_both_sides_is_preferred():
+    chats = [{"suspect": "TypeError", "suspect_kind": "error", "trusted": "a", "trusted_kind": "text"}, {"suspect": "b", "suspect_kind": "text", "trusted": "a", "trusted_kind": "text"}]
+    result = {"seconds": 1, "repair": None, "first": {"verdict": CHANGED, "reasons": [], "not_tested": [], "report": {"probes": {"default": {"differences": chats}}}}}
+    assert watch.summary(result)["example"]["suspect"] == "b" and watch.summary(result)["fixed"] is None
+
+
+def test_a_model_that_could_not_be_tested_is_named():
+    title, body = watch.write_issue([{"repo": "a/b-GGUF", "want": None, "at": MODEL["at"], "verdict": NOT_FULLY, "why": "The file is 40.0 GB."}], [])
+    assert "could not be fully tested" in title and "40.0 GB" in body
+
+
+# ---------------------------------------------------------------- the whole check, and the owner's answer
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A repo, a model on Hugging Face and a GitHub that writes down what is posted."""
+    posted, tests = [], []
+    monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
+    monkeypatch.setattr(github, "setup_files", lambda repo: {"commit": "a" * 40, "public": True, "files": {"docker-compose.yml": COMPOSE}})
+    monkeypatch.setattr(github, "security_notices", lambda repo: NOTICES if "sglang" in repo else [])
+    monkeypatch.setattr(github, "connector", lambda: "http://gateway")
+    monkeypatch.setattr(watch, "find_model", lambda repo, want: {k: MODEL[k] for k in ("commit", "file", "sha256", "original")} | {"repo": repo, "size": 5, "downloads": 1})
+    monkeypatch.setattr(watch, "original_template", lambda repo: ("template", "commit"))
+    monkeypatch.setattr(watch, "download", lambda model, to: to)
+
+    def check_model(file, original, on_event, out, room):
+        tests.append(file.name)
+        on_event({"t": 0, "round": 1, "step": "file", "state": "start", "data": {}})
+        found = {"verdict": CHANGED, "reasons": ["The chat template differs."], "not_tested": ["a", "b"], "report": {"probes": {"default": {"probes": 90, "difference_count": 7}}}}
+        return {"first": found, "repair": None, "seconds": 5, "events": [], "model": file.name}
+
+    monkeypatch.setattr(watch, "check_model", check_model)
+
+    def post(repo, title, body, number=None):
+        posted.append((repo, title, number))
+        return number or 12, f"https://github.com/{repo}/issues/{number or 12}"
+
+    monkeypatch.setattr(github, "post_issue", post)
+    return posted, tests
+
+
+def test_only_a_yes_posts_the_issue_and_only_once(world):
+    posted, _ = world
+    first = watch.check_and_remember("me/app")
+    assert first["state"] == "draft" and not posted
+    assert [e["step"] for e in first["events"] if e["state"] == "done"] == ["read", "find", "test", "engines", "write"]
+    assert watch.answer(first["id"], True) == "https://github.com/me/app/issues/12" and len(posted) == 1
+    for word in (True, False):
+        with pytest.raises(github.Refused): watch.answer(first["id"], word)
+    with pytest.raises(github.Refused): watch.answer("nope", True)
+    assert len(posted) == 1
+
+
+def test_a_no_posts_nothing_and_it_does_not_ask_the_same_again(world):
+    posted, tests = world
+    first = watch.check_and_remember("me/app")
+    assert watch.answer(first["id"], False) is None and not posted
+    again = watch.check_and_remember("me/app")
+    assert again["state"] == "same" and not posted
+    assert tests == ["m.gguf"] and again["tested"][0]["again"] is False, "the same file was tested twice"
+
+
+def test_the_owner_can_get_the_fixed_copy_and_only_the_last_few_stay(world, tmp_path, monkeypatch):
+    def check_model(file, original, on_event, out, room):
+        (Path(out) / "REPAIRED-m.gguf").write_bytes(b"fixed")
+        found = {"verdict": CHANGED, "reasons": [], "not_tested": [], "report": {}}
+        return {"first": found, "repair": {"offered": True, "file": "REPAIRED-m.gguf", "second": {"verdict": NOTHING}}, "seconds": 5, "events": [], "model": file.name}
+
+    monkeypatch.setattr(watch, "check_model", check_model)
+    done = watch.check_and_remember("me/app")["tested"][0]
+    assert store.fixed_copy(done["test"]).read_bytes() == b"fixed" and done["fixed"] == NOTHING
+    for bad in (None, "../test", "nope", "0" * 12): assert store.fixed_copy(bad) is None
+    os.utime(store.fixed_copy(done["test"]), (1_000_000_000,) * 2)
+    for i in range(4):
+        (tmp_path / "copy.gguf").write_bytes(b"x")
+        os.utime(tmp_path / "copy.gguf", (1_000_000_001 + i,) * 2)
+        store.keep_copy(f"{i:012x}", tmp_path / "copy.gguf")
+    assert [bool(store.fixed_copy(i)) for i in (done["test"], f"{0:012x}", f"{3:012x}")] == [False, False, True]
+
+
+def test_a_later_issue_updates_the_first_one(world, monkeypatch):
+    posted, _ = world
+    watch.answer(watch.check_and_remember("me/app")["id"], True)
+    monkeypatch.setattr(github, "security_notices", lambda repo: [])            # something changed, so the text is new
+    watch.answer(watch.check_and_remember("me/app")["id"], True)
+    assert [number for _, _, number in posted] == [None, 12]
+
+
+# ---------------------------------------------------------------- the connector
+
+@pytest.fixture
+def gateway(monkeypatch):
+    """A stand-in for Fly's gateway: it lists one connector and answers for GitHub."""
+    calls = []
+
+    class Gateway(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+
+        def answer(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            calls.append((self.command, self.path, dict(self.headers), json.loads(body) if body else None))
+            status, data = (404, {"message": "Not Found"}) if self.path.endswith("/issues/9") else (200, {"number": 7, "state": "open", "html_url": "https://github.com/me/app/issues/7"})
+            if self.path == "/list": data = {"connections": [{"provider": "box", "gateway_base_url": "http://box"}, {"provider": "github", "gateway_base_url": f"http://127.0.0.1:{self.server.server_port}/github"}]}
+            text = json.dumps(data).encode()
+            self.send_response(status); self.send_header("Content-Length", str(len(text))); self.end_headers(); self.wfile.write(text)
+
+        do_GET = do_POST = do_PATCH = answer
+
+    door = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    threading.Thread(target=door.serve_forever, daemon=True).start()
+    monkeypatch.setattr(github, "GATEWAY", f"http://127.0.0.1:{door.server_port}/list")
+    yield calls
+    door.shutdown()
+
+
+def test_the_connector_is_used_and_no_key_is_sent(gateway):
+    assert github.post_issue("me/app", "title", "body") == (7, "https://github.com/me/app/issues/7")
+    assert github.post_issue("me/app", "title", "new", number=7)[0] == 7                         # still open: updated
+    assert github.post_issue("me/app", "title", "new", number=9)[0] == 7                         # deleted: a new one
+    real = [(method, path) for method, path, _, _ in gateway if path != "/list"]
+    assert real == [("POST", "/github/repos/me/app/issues"), ("GET", "/github/repos/me/app/issues/7"), ("PATCH", "/github/repos/me/app/issues/7"),
+                    ("GET", "/github/repos/me/app/issues/9"), ("POST", "/github/repos/me/app/issues")]
+    assert not [h for _, _, headers, _ in gateway for h in headers if h.lower() in ("authorization", "cookie", "x-api-key")]
+
+
+def test_without_a_connector_nothing_can_be_posted(monkeypatch):
+    monkeypatch.setattr(github, "GATEWAY", "http://127.0.0.1:9/list")
+    assert github.connector() is None
+    with pytest.raises(github.Refused, match="no GitHub connector"): github.post_issue("me/app", "title", "body")
+    with pytest.raises(github.Refused): github.setup_files("me/app/../../user")
