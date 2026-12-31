@@ -33,6 +33,7 @@ STATES = {"start", "note", "done"}
 
 CLEAN = "clean"            # the saved state every copy starts from
 PART = 32_000_000          # files travel in parts of this size
+ASK_AGAIN, BUSY_SECONDS = 3, 30     # a room is gone in two seconds. Asked again while it's at it, Fly answers with an error
 READY_SECONDS = 150        # a new room takes about 8. One that isn't ready by then is not used
 BRIDGE = "sprite.internal" # where Fly itself answers, inside a Sprite
 DOOR = "tests--{}.sprite.internal"
@@ -140,19 +141,23 @@ class SpriteRoom:
         except (OSError, ValueError, RuntimeError, http.client.HTTPException): return {}
 
     def copies(self):
-        """The copies that exist right now, also one that an interrupted run left behind."""
+        """The copies that exist right now, also one that an interrupted run left behind, and what each of them is doing."""
         grants = json.loads(sprite_env("discover"))["service_grants"]
-        return {d["name"] for g in grants for d in g["destinations"] if d["name"].startswith(f"{self.name}-")}
+        return {d["name"]: d.get("status") for g in grants for d in g["destinations"] if d["name"].startswith(f"{self.name}-")}
 
     def close(self):
         """Destroy every copy, and make sure they are gone. A model can't stop this: Fly does it from the outside."""
-        started, self.address = time.time(), None
+        started, asked, self.address = time.time(), {}, None
         while left := self.copies():
-            if time.time() - started > READY_SECONDS: raise RuntimeError("Fly could not destroy the test room")
-            for copy in left:
-                try: ask_fly(copy, "destroy", patience=15)            # takes two seconds. Now and then an answer never comes
-                except (OSError, ValueError, RuntimeError, http.client.HTTPException): pass      # already on its way out, or try again
-            time.sleep(0.5)
+            now = time.time()
+            if now - started > READY_SECONDS: raise RuntimeError("Fly could not destroy the test room")
+            for copy, status in left.items():
+                busy = status == "deleting"
+                if now - asked.get(copy, started if busy else 0) < (BUSY_SECONDS if busy else ASK_AGAIN): continue
+                asked[copy] = now
+                try: ask_fly(copy, "destroy", patience=15)
+                except (OSError, ValueError, RuntimeError, http.client.HTTPException): pass      # it looks again, and asks again if it has to
+            time.sleep(0.3)
         return {"seconds": round(time.time() - started, 1)}
 
     def new(self):

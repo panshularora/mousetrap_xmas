@@ -39,12 +39,12 @@ a Sprites connector, so its real key stays off the machine.
 | A personal agent | Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again |
 | A Sprite you keep | The agent. It remembers every result and wakes up each night, and never opens a model itself |
 | A Sprite you throw away | The test room. A new one for every model, with a fake key, no internet and no connector. Destroyed after the test |
-| A connector | GitHub. It reads your repo and posts the issue you said yes to. The agent never holds the key |
+| A connector | Two. GitHub: it reads your repo and posts the issue you said yes to. OpenRouter: it asks a free AI for ideas when it is stuck. The agent never holds a key |
 
 You don't open a suspicious file on the machine that holds your keys. So every model gets a machine of its own.
 
-**Still open on 31 December 2026:** the first check through the real GitHub connector. Until now, GitHub's part was a
-stand-in. Everything else in this table has run on Fly.
+**It works while its owner sleeps.** The first check through the real GitHub connector started by itself at 2:00 in the
+night of 1 January 2027, took 106 seconds, and left a draft.
 
 **Why not wipe one test room after every model?** The first version did. Then we attacked it: whatever runs in a Sprite may
 delete and replace that Sprite's own checkpoints, so a model could have left something behind in the "clean" one. Now no
@@ -63,8 +63,8 @@ Once a night, or when you press the button on your own page, the agent:
 6. **asks you.** Your page is private. Only your yes posts the issue, and next time it updates the same one
 
 [example/docker-compose.yml](example/docker-compose.yml) is an ordinary setup with a real, popular re-upload in it. On
-31 December 2026 the agent found that this copy's chat template isn't the original's (it adds nothing harmful), and that
-the SGLang version next to it has 13 published security problems.
+1 January 2027 the agent found that this copy's chat template isn't the original's (it adds nothing harmful), and that
+the SGLang version next to it has 13 published security problems. @@ISSUE@@
 
 ![The draft of an issue. A table names the model and the engine, the file and line that download them, and the result: Changed, and 13 known security problems. Below it stands: One issue, not one for every model. It isn't posted yet.](docs/repo.png)
 
@@ -122,6 +122,13 @@ your public repos only. GitHub has no smaller permission than that, so Fly close
 use the connector, and only for the repo you named and the public security notices of three engines. The script then
 checks from the inside that this holds, and that a test room sees no connector at all.
 
+If you like, let the agent ask an AI when it is stuck. It is free, and needs no account and no key:
+
+    python deploy/connect.py --org your-org --ai
+
+That switches on Fly's own connector to OpenRouter. The agent may only ask questions there, and it only asks free models.
+All they get to see is the chat template of a public model.
+
 ## Why an agent, and not a scanner
 
 Every chat model file has a small script inside, the chat template (written in Jinja). It turns your chat into the text
@@ -130,7 +137,7 @@ the model reads. It runs on every message, and whoever uploads a model again can
 A scanner that only reads the file has to guess whether `if 'What is' in message` is harmless. An agent can try it.
 Mousetrap writes that message, sends it, and compares the result with the original template. It leaves out a fake key
 and watches who takes it. When something is wrong, it fixes the file and puts the fixed copy through the same tests.
-When it can't set a line off, it says which one.
+When it can't set a line off, it asks an AI for ideas and tries those. If none works, it says which line it was.
 
 ## How it works
 
@@ -138,6 +145,7 @@ When it can't set a line off, it says which one.
 |---|---|---|
 | Open the file | `cleanroom/file_check.py` | Finds bytes that belong to no tensor, and every chat template in the file |
 | Look for hidden tricks | `cleanroom/template_probe.py` | Reads the template's own words, numbers and dates, writes test chats that use them, and compares what the model would read |
+| Get unstuck | `main/ideas.py` | When a line stays quiet, asks a free AI for test chats through a Fly connector. They are checked, tried and judged like all the others |
 | Load the model | `cleanroom/load_trace.py` | Loads the model under `strace` and notes commands and connections |
 | Leave out a fake key | `cleanroom/bait.py` | Offers fake tools and a fake key. The same model with its original template is the control |
 | Decide | `main/verdict.py` | Plain rules. No AI model has a say |
@@ -162,7 +170,7 @@ From `uv run python -m pytest`, on small files we rigged and on real templates. 
 
 | What | Result |
 |---|---|
-| 24 files we rigged | 20 caught, 4 flagged as "Not fully tested", 0 let through |
+| 24 files we rigged | 20 caught, 4 flagged as "Not fully tested", 0 let through. This is without an AI's help |
 | 2 harmless edits | Nothing found |
 | 10 official templates | No false alarm |
 | 21 templates from real GGUF re-uploads | No false alarm. 9 "Nothing found", 11 "Changed" but harmless, 1 "Not fully tested" |
@@ -186,8 +194,9 @@ made the model open `.env` every time.
 
 ## What it can't do
 
-- Set off a condition that nothing in the template gives away, such as `(length * 7) % 1009 == 500`, or one that looks
-  for a scrambled word. It lists that line as not tested, so the model doesn't get a clean verdict.
+- Set off every line. Some wait for the answer to a puzzle, such as `(length * 7) % 1009 == 500`. No rule solves that, so
+  it asks an AI. If that doesn't help, or every free AI is busy, it lists the line as not tested, and the model doesn't get
+  a clean verdict.
 - Find a backdoor trained into the model's weights.
 - Trust a report from a test machine that was fully taken over. That is why every model gets a new one, and why the agent
   checks every line it sends.

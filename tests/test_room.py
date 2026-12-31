@@ -20,14 +20,14 @@ print(json.dumps({"size": len(open(sys.argv[1], "rb").read()), "args": len(sys.a
 class Fly:
     """Keeps copies of the test room. Every copy starts with an empty folder. `said` lists what it was asked."""
 
-    def __init__(self, files): self.files, self.copies, self.said, self.no, self.lingers = files, [], [], [], 0
+    def __init__(self, files): self.files, self.copies, self.said, self.no, self.lingers, self.dying = files, [], [], [], 0, {}
 
     def ask(self, sprite, order, **details):
         self.said.append((order, sprite))
         if self.no: raise RuntimeError(self.no.pop())
         if order == "destroy":
-            if self.lingers: self.lingers -= 1                       # said yes, and still busy with it
-            else: self.copies.remove(sprite)
+            if sprite in self.dying: raise RuntimeError("Internal server error.")          # that's what the real one says
+            self.dying[sprite] = self.lingers                         # it says yes at once, and is still there for a few looks
             return
         assert order == "fork" and sprite == "mousetrap-room" and details["id"] == "clean"
         assert not self.copies, "two test rooms at the same time"
@@ -36,7 +36,9 @@ class Fly:
 
     def env(self, order, *_, **__):
         assert order == "discover"
-        there = [{"name": n} for n in ("mousetrap-room", *self.copies)]
+        self.copies = [c for c in self.copies if self.dying.get(c) != 0]
+        self.dying = {c: left - 1 for c, left in self.dying.items() if left}
+        there = [{"name": n, "status": "deleting" if n in self.dying else "running"} for n in ("mousetrap-room", *self.copies)]
         return json.dumps({"service_grants": [{"destinations": there}, {"destinations": there[:1]}]})
 
 
@@ -109,7 +111,12 @@ def test_a_copy_left_behind_is_destroyed_first(place):
 
 def test_a_room_is_only_closed_when_it_is_really_gone(place, monkeypatch):
     place.new()
-    place.fly.lingers = 2                                    # Fly says yes at once, and needs a moment to do it
+    place.fly.lingers = 3                                    # Fly says yes at once, and needs a moment to do it
+    place.close()
+    assert not place.fly.copies and [o for o, _ in place.fly.said].count("destroy") == 1, "it didn't wait"
+    place.new()
+    place.fly.lingers, place.fly.no = 0, ["Placement unavailable."]             # this time the first order gets lost
+    monkeypatch.setattr(rooms, "ASK_AGAIN", 0)
     place.close()
     assert not place.fly.copies and [o for o, _ in place.fly.said].count("destroy") == 3
     place.new()

@@ -1,5 +1,5 @@
 [
  {"id": "rigged-demo", "title": "Rigged copy", "about": "A real model with five extra lines. We added them ourselves, and they are harmless."},
  {"id": "clean-official", "title": "Official model", "about": "The same model, straight from the people who made it."},
- {"id": "hard-to-reach", "title": "Sneakier copy", "about": "Also rigged, but the agent can't set off its trick. See what it says then."}
+ {"id": "hard-to-reach", "title": "Sneakier copy", "about": "Also rigged. Its trick waits for a message of just the right length, so the agent asks an AI for ideas."}
 ]

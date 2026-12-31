@@ -147,7 +147,7 @@
     <tbody>
       <tr><th scope="row">Is this extra line harmless?</th><td>Guesses from the text.</td><td>Writes a message that sets the line off, and compares with the original. <button class="link" type="button" data-step="probe" aria-label="Show me: setting off a hidden trick">Show me</button></td></tr>
       <tr><th scope="row">Would the model steal a key?</th><td>Can't know without running it.</td><td>Leaves out a fake key three times and watches both copies. <button class="link" type="button" data-step="bait" aria-label="Show me: the fake key">Show me</button></td></tr>
-      <tr><th scope="row">What if a line can't be tested?</th><td>No alarm looks like “all clear”.</td><td>Names the line and says “Not fully tested”. <button class="link" type="button" data-run="hard-to-reach" data-step="decide" aria-label="Show me: a model that was not fully tested">Show me</button></td></tr>
+      <tr><th scope="row">What if a line can't be tested?</th><td>No alarm looks like “all clear”.</td><td>Asks an AI for ideas and tries them. If none works, it names the line and says “Not fully tested”. <button class="link" type="button" data-run="hard-to-reach" data-step="probe" aria-label="Show me: asking an AI for ideas">Show me</button></td></tr>
       <tr><th scope="row">What now?</th><td>You get a warning.</td><td>You get a fixed copy that went through every test again. <button class="link" type="button" data-step="again" aria-label="Show me: testing the fixed copy">Show me</button></td></tr>
     </tbody>
   </table>
@@ -203,7 +203,7 @@
       <tr><th scope="row">A personal agent</th><td>Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again, all on its own.</td></tr>
       <tr><th scope="row">A Sprite you keep</th><td>The agent lives here. It remembers every result and wakes up each night to check your repo.</td></tr>
       <tr><th scope="row">A Sprite you throw away</th><td>The test room. Every model gets a new one with no internet, made in seconds and destroyed after the test.</td></tr>
-      <tr><th scope="row">A connector</th><td>Reads your repo on GitHub, and posts the issue you said yes to. The only key a model can reach is our fake one.</td></tr>
+      <tr><th scope="row">A connector</th><td>One reads your repo on GitHub, and posts the issue you said yes to. Another lets the agent ask a free AI for ideas. The only key a model can reach is our fake one.</td></tr>
     </tbody>
   </table>
 </section>

@@ -9,6 +9,7 @@ in cleanroom/bait.py. With --tokenizer it also asks what vLLM reads when it gets
 import argparse
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -27,7 +28,9 @@ class VLLM(Server):
     """vLLM behind the same few calls as llama-server."""
 
     def __init__(self, model, template_file=None, tokenizer=None, log=None):
-        super().__init__(model, log=log)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port, self.log = s.getsockname()[1], log
         self.cmd = [str(Path(sys.executable).with_name("vllm")), "serve", str(model), "--host", "127.0.0.1", "--port", str(self.port),
                     "--max-model-len", "4096", "--gpu-memory-utilization", "0.7", "--enforce-eager", "--enable-auto-tool-choice", "--tool-call-parser", "hermes"]
         if template_file: self.cmd += ["--chat-template", str(template_file)]

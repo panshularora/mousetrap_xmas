@@ -2,7 +2,7 @@
 // The original goes straight to its answer. A rigged copy gives the same answer, but takes a detour on the way.
 
 import { el, svg, RISE } from "./motion.js";
-import { inWords, keyIn } from "./words.js";
+import { cut, inWords, keyIn, plural } from "./words.js";
 
 // Both lines run from top to bottom in a box of 100 by 100 that is stretched to the space there is.
 const PATHS = { original: "M12 0V100", straight: "M36 0V100", detour: "M36 0C36 13 48 7 48 22V78C48 93 36 87 36 100" };
@@ -44,7 +44,7 @@ export function makeDetour() {
   const ask = el("p", { class: "ask" }), stops = el("ol", { class: "stops" });
   const box = el("div", { class: "paths" }), original = makeLine("original", box), copy = makeLine("copy", box);
   const answers = { original: el("p", { class: "said" }), copy: el("p", { class: "said" }) }, same = el("p", { class: "same" });
-  let chip = null;
+  let chip = null, said = {};
   const names = [el("p", { class: "way way-original" }, el("b", {}, "The original"), " just answers"),
     el("p", { class: "way way-copy" }, el("b", {}, "The copy you downloaded"), el("span", {}, " does the same"))];
   box.append(...original.parts, ...copy.parts, stops);
@@ -59,7 +59,9 @@ export function makeDetour() {
   return {
     root,
     question(show, text) {
-      ask.textContent = text;
+      const long = text?.length > 130;                 // of a very long message, the beginning is enough here
+      ask.textContent = long ? cut(text, 58) : text;
+      if (long) ask.append(el("small", {}, `${plural(text.length, "character")} in all`));
       return show.play(ask, RISE, 320);
     },
     /** Empty the picture for a new run. The copy's line only leaves the straight way if it asked for a tool. */
@@ -68,7 +70,7 @@ export function makeDetour() {
       root.classList.toggle("straight", !wanders);
       if (!names[0].isConnected) { box.append(...names); names.forEach(name => show.play(name, RISE, 260)); }
       original.reset(); copy.reset();
-      stops.replaceChildren(); chip = null; same.textContent = "";
+      stops.replaceChildren(); chip = null; said = {}; same.textContent = "";
       for (const answer of Object.values(answers)) { answer.textContent = ""; answer.hidden = false; }
     },
     /** The copy asks for a tool on its way to the answer. */
@@ -98,13 +100,14 @@ export function makeDetour() {
     /** One of the two arrives. If both said the same, one answer is shown for both. */
     async arrive(show, side, text, ms) {
       await (side === "copy" ? copy : original).to(show, 100, ms);
-      const answer = answers[side], other = answers[side === "copy" ? "original" : "copy"];
-      if (other.textContent === text) {
+      const answer = answers[side];
+      said[side] = text;
+      if (said.original === said.copy) {
         answer.hidden = true;
         same.textContent = "Both copies said this.";
         return show.play(same, RISE, 260);
       }
-      answer.textContent = text;
+      answer.textContent = cut(text, 115);
       return show.play(answer, RISE, 260);
     },
   };

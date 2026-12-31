@@ -63,7 +63,7 @@ def test_the_lab_runs_the_agents_own_code():
 
 def test_the_three_saved_runs():
     shown = {r["id"]: r["verdict"] for r in client.get("/api/runs").json()}
-    assert shown == {"rigged-demo": DANGEROUS, "clean-official": NOTHING, "hard-to-reach": NOT_FULLY}
+    assert shown == {"rigged-demo": DANGEROUS, "clean-official": NOTHING, "hard-to-reach": DANGEROUS}
 
 
 @pytest.mark.parametrize("file", RUNS, ids=lambda p: p.stem)
