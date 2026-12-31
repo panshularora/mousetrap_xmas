@@ -17,7 +17,10 @@ import urllib.request
 
 from connectors import address
 
-MODELS = {"particle-ai/particle-1:free": "Particle-1", "z-ai/glm-5.3:free": "GLM-5.3", "prime-intellect/intellect-4:free": "INTELLECT-4"}     # the next one if one is busy
+# Free models. When one is busy, OpenRouter asks the next. When all three are, we wait a moment and ask again.
+MODELS = {"particle-ai/particle-1:free": "Particle-1", "z-ai/glm-5.3:free": "GLM-5.3", "prime-intellect/intellect-4:free": "INTELLECT-4"}
+BUSY = (408, 429, 500, 502, 503, 504)
+TRIES, PAUSE, SECONDS = 6, 3, 50                           # 50 seconds for all tries together
 PATH = "/v1/chat/completions"
 MOST_CHATS, MOST_MESSAGES, LONGEST = 10, 12, 4000
 WORD = re.compile(r"[\w-]{1,20}")
@@ -95,24 +98,41 @@ def one_chat(chat):
     except (KeyError, TypeError, ValueError, AttributeError): return None
 
 
+def ask(body, seconds):
+    """One request. Returns who answered, and the chats in the answer that we can use."""
+    request = urllib.request.Request((address("openrouter") or "http://127.0.0.1:9") + PATH, json.dumps(body).encode(),
+                                     {"Content-Type": "application/json", "User-Agent": "model-test-run"})
+    until, text = time.time() + seconds, b""
+    with urllib.request.urlopen(request, timeout=seconds) as r:
+        while piece := r.read1(100_000):                   # a slow one may send a space now and then, only to keep the line open
+            text += piece
+            if time.time() > until or len(text) > 1_000_000: raise TimeoutError
+    said = json.loads(text)
+    by = next((name for model, name in MODELS.items() if str(said.get("model")).startswith(model.removesuffix(":free"))), "An AI")
+    chats = json.loads(said["choices"][0]["message"]["content"])["chats"]
+    return by, [chat for chat in map(one_chat, chats[:MOST_CHATS]) if chat]
+
+
 def suggest(template, stuck, before=()):
-    """Ask once. Always returns {chats, by, seconds}, with a reason when there are no chats. It never raises."""
-    started = time.time()
-    answer = {"chats": [], "by": "The AI", "seconds": 0}
+    """Ask for test chats. Always returns {chats, by, seconds}, with a reason when there are no chats. It never raises."""
+    started, by, chats, problem = time.time(), "The AI", [], None
     body = {"models": list(MODELS), "max_tokens": 8000, "reasoning": {"max_tokens": 4000},
             "messages": [{"role": "system", "content": JOB}, {"role": "user", "content": question(template, stuck, before)}],
             "response_format": {"type": "json_schema", "json_schema": {"name": "test_chats", "strict": True, "schema": ANSWER}},
             "provider": {"require_parameters": True}}
-    try:
-        request = urllib.request.Request((address("openrouter") or "http://127.0.0.1:9") + PATH, json.dumps(body).encode(), {"Content-Type": "application/json", "User-Agent": "model-test-run"})
-        with urllib.request.urlopen(request, timeout=50) as r: said = json.loads(r.read(1_000_000))
-        answer["by"] = next((name for model, name in MODELS.items() if str(said.get("model")).startswith(model.removesuffix(":free"))), "An AI")
-        chats = json.loads(said["choices"][0]["message"]["content"])["chats"]
-        answer["chats"] = [chat for chat in map(one_chat, chats[:MOST_CHATS]) if chat]
-        if not answer["chats"]: answer["problem"] = "The AI had no usable idea."
-    except urllib.error.HTTPError as e: answer["problem"] = f"The AI didn't answer ({e.code})."
-    except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError): answer["problem"] = "The AI didn't answer."
-    return {**answer, "seconds": round(time.time() - started, 1)}
+    for again in range(TRIES):
+        if again: time.sleep(PAUSE)
+        left = SECONDS - (time.time() - started)
+        if again and left < 20: break                      # too little time for a good answer
+        try:
+            by, chats = ask(body, left)
+            problem = None if chats else "The AI had no usable idea."
+            break
+        except urllib.error.HTTPError as e:
+            problem = "The AIs were all busy." if e.code == 429 else f"The AI didn't answer ({e.code})."
+            if e.code not in BUSY: break
+        except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError): problem = "The AI didn't answer."
+    return {"chats": chats, "by": by, "seconds": round(time.time() - started, 1), **({"problem": problem} if problem else {})}
 
 
 if __name__ == "__main__":

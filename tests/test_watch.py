@@ -191,6 +191,15 @@ def test_a_no_posts_nothing_and_it_does_not_ask_the_same_again(world):
     assert tests == ["m.gguf"] and again["tested"][0]["again"] is False, "the same file was tested twice"
 
 
+def test_a_night_when_every_ai_was_busy_does_not_count_as_tested(world, monkeypatch):
+    _, tests = world
+    without_notes, nights = watch.check_model, [{"problem": "The AIs were all busy."}, {"chats": []}]
+    monkeypatch.setattr(watch.ideas, "available", lambda: True)
+    monkeypatch.setattr(watch, "check_model", lambda *a, **k: {**without_notes(*a, **k), "events": [{"step": "probe", "state": "note", "data": nights.pop(0)}]})
+    for _ in range(3): watch.check_and_remember("me/app")
+    assert len(tests) == 2, "busy the first night, tested again the second, remembered the third"
+
+
 def test_the_owner_can_get_the_fixed_copy_and_only_the_last_few_stay(world, tmp_path, monkeypatch):
     def check_model(file, original, on_event, out, room):
         (Path(out) / "REPAIRED-m.gguf").write_bytes(b"fixed")

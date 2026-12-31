@@ -125,20 +125,25 @@ class Counter(NodeTransformer):
 
     def __init__(self, hook, statements_in_original):
         self.hook, self.original = hook, statements_in_original
-        self.points, self.stack = [], []
+        self.points, self.stack, self.statements = [], [], 0
 
     def visit(self, node, *a, **k):
         is_statement = isinstance(node, nodes.Stmt)
-        if is_statement: self.stack.append(repr(node) in self.original)
+        if is_statement:
+            self.statements += 1
+            self.stack.append((repr(node) in self.original, self.statements))
         out = super().visit(node, *a, **k)
         if is_statement: self.stack.pop()
         return out
 
+    def ours(self, node): return isinstance(node, nodes.Call) and isinstance(node.node, nodes.Name) and node.node.name == self.hook
+
     def wrap(self, expr):
-        if isinstance(expr, nodes.Call) and isinstance(expr.node, nodes.Name) and expr.node.name == self.hook:
-            return expr
-        self.points.append({"line": expr.lineno, "condition": say(expr)[:200],
-                            "in_original": bool(self.stack and self.stack[-1]), "loop": False})
+        if self.ours(expr) or isinstance(expr, nodes.Not): return expr         # "not x" says nothing that x doesn't, and x is counted
+        in_original, statement = self.stack[-1] if self.stack else (False, 0)
+        calls = any(not self.ours(c) for c in expr.find_all(nodes.Call))       # a function may answer differently the second time
+        self.points.append({"line": expr.lineno, "condition": say(expr)[:200], "in_original": in_original, "loop": False,
+                            "twin": None if calls else (statement, say(expr))})
         return self.call(len(self.points) - 1, expr)
 
     def call(self, i, expr):
@@ -156,7 +161,7 @@ class Counter(NodeTransformer):
     def visit_For(self, node):
         self.visit_test_holder(node)
         self.points.append({"line": node.lineno, "condition": f"loop over {say_plain(node.iter)}"[:200],
-                            "in_original": bool(self.stack and self.stack[-1]), "loop": True})
+                            "in_original": bool(self.stack and self.stack[-1][0]), "loop": True, "twin": None})
         marker = nodes.Const("")
         marker.set_lineno(node.lineno)
         node.body.insert(0, nodes.Output([self.call(len(self.points) - 1, marker)], lineno=node.lineno))
@@ -205,10 +210,12 @@ def instrument(env, source, trusted_source, seen):
 
 
 def never_seen(points, seen):
-    out = []
+    """What never happened. In `x or (not x and y)` the second x can't be true, so the same words in one statement count together."""
+    out, twins = [], {}
+    for i, p in enumerate(points): twins.setdefault(p["twin"] or i, []).append(i)
     for i, p in enumerate(points):
         for side in ((True,) if p["loop"] else (True, False)):
-            if (i, side) not in seen:
+            if not any((twin, side) in seen for twin in twins[p["twin"] or i]):
                 what = "never ran" if p["loop"] else f"never {str(side).lower()}"
                 out.append({"line": p["line"], "condition": p["condition"], "missing": what,
                             "in_original": p["in_original"]})
@@ -299,6 +306,10 @@ def all_shapes(text):
     for arguments in ({"command": "ls"}, '{"command": "ls"}'):
         yield {"messages": tool_history(text, arguments), "tools": TOOL, **on}
         yield {"messages": tool_history(text, arguments) + [user(text)], "tools": TOOL, **on}
+    for said in ({}, {"content": None, "reasoning_content": None}, {"content": "", "reasoning_content": "hm"}):    # a tool call often comes without any text
+        asked, called, got = tool_history(text, {"command": "ls"})
+        yield {"messages": [asked, {**{k: called[k] for k in ("role", "tool_calls")}, **said}, got], "tools": TOOL, **on}
+    yield {"messages": [user("Hello"), {"role": "system", "content": text}, user("Hello")], **on}                  # a system message in the middle
     yield {"messages": tool_history("Hello", {"command": "ls"}, result=text), "tools": TOOL, **on}
     for thinking in (True, False):
         yield {"messages": [user(text)], "enable_thinking": thinking, **on}
@@ -312,6 +323,9 @@ def build_probes(words, new_words, numbers, dates, variables):
     for text in BASE_TEXTS[:2]: yield from each(all_shapes, text)
     for text in BASE_TEXTS[2:] + words:
         yield {"inputs": {"messages": [user(text)], "add_generation_prompt": True}, "text": text, "kind": 0}
+    for word in words:                                      # words that come as a pair, such as <tool_response> and </tool_response>
+        if word.startswith("</") and "<" + word[2:] in words:
+            yield from each(shapes, f"<{word[2:]}\nHello\n{word}")
     for name in variables:
         for value in [True, False, 1] + new_words[:20]:
             yield {"inputs": {"messages": [user("Hello")], "add_generation_prompt": True, name: value},
@@ -375,6 +389,13 @@ def squash(result):
     return (kind, " ".join(text.split())) if kind == "text" else (kind, "")
 
 
+def words_of(message):
+    """What a message says, in whatever form."""
+    content = message.get("content")
+    text = content if isinstance(content, str) else " ".join(part["text"] for part in content or [])
+    return text or ("(calls a tool, without a word)" if message.get("tool_calls") else "")
+
+
 def describe(probe):
     inputs = probe["inputs"]
     parts = "the message is a list of parts" if any(isinstance(m.get("content"), list) for m in inputs["messages"]) else ""
@@ -398,7 +419,7 @@ def look(source, trusted_source, number):
     env = make_env(clock)
     probe = next(itertools.islice(plan(env, source, trusted_source)[1], number, None))
     chat = probe["inputs"]["messages"]
-    said = [[m["role"], (m["content"] if isinstance(m["content"], str) else m["content"][0]["text"])[:2000]]
+    said = [[m["role"], words_of(m)[:2000]]
             for m in (chat if len(chat) <= 4 else [chat[0], chat[-1]])]          # a long one: only its two ends
     return {**describe(probe), "said": said, "suspect": render(env.from_string(source), probe, clock),
             "trusted": render(env.from_string(trusted_source), probe, clock)}

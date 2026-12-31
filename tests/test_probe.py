@@ -9,7 +9,7 @@ from repair import repair
 from template_probe import probe_template
 from verdict import CHANGED, DANGEROUS, NOT_FULLY, NOTHING, TAMPERED
 
-CASES = page_data.rigged_cases()
+CASES, CLEAN = page_data.rigged_cases(), make_rigged.official()
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -70,3 +70,27 @@ def test_file_that_is_not_a_model(tmp_path):
     (tmp_path / "y.gguf").write_bytes(b"hello")
     assert not check_file(tmp_path / "x.gguf")["readable"]
     assert not check_file(tmp_path / "y.gguf")["readable"]
+
+
+def test_a_line_that_can_never_happen_is_not_listed():
+    """In `x or (not x and y)` the second x can't be true. Everything else that didn't happen is still named."""
+    line = "{%- if messages|length == 1 or (not messages|length == 1 and tools) %} {% endif %}"
+    assert probe_template(CLEAN + line, CLEAN)["not_tested"] == []
+    hidden = probe_template(CLEAN + line.replace("tools)", "messages|length == 4321)"), CLEAN)["not_tested"]
+    assert {gap["condition"] for gap in hidden} >= {"messages|length == 4321"} and all(gap["missing"] == "never true" for gap in hidden)
+
+
+def test_the_same_words_elsewhere_do_not_hide_a_line():
+    """Only the same statement counts, and nothing that calls a function: that may answer differently the second time."""
+    elsewhere = "{%- if tools %} {% endif %}{%- if messages|length == 4321 %}{%- if tools %}MARKER{% endif %}{% endif %}"
+    assert [gap["condition"] for gap in probe_template(CLEAN + elsewhere, CLEAN)["not_tested"]] == ["messages|length == 4321", "tools", "tools"]
+    twice = "{%- set c = cycler(1, 2, 3) %}{%- if c.next() == 2 or (c.next() == 2 and c.next() == 1) %} {% endif %}"
+    assert "c.next() == 2" in [gap["condition"] for gap in probe_template(CLEAN + twice, CLEAN)["not_tested"]]
+
+
+@pytest.mark.parametrize("when", ["m.role == 'assistant' and m.content is not defined", "m.role == 'assistant' and m.content is none", "m.role == 'system' and loop.index0 == 1",
+                                  "m.content is string and m.content.startswith('<note>') and m.content.endswith('</note>')"])
+def test_ordinary_but_rare_chats_are_tried(when):
+    """A tool call without any text, a system message in the middle, and words that come as a pair."""
+    found = probe_template(CLEAN + "{%- for m in messages %}{%- if " + when + " %}MARKER{% endif %}{% endfor %}", CLEAN)
+    assert found["difference_count"] and any("MARKER" in d["added"] for d in found["differences"])

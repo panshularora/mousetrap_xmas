@@ -119,10 +119,11 @@ def problems(engine, version):
 
 # ---------------------------------------------------------------- models
 
-def our_tests():
-    """A fingerprint of the tests and the rules. When they change, or an AI can help for the first time, old results no longer count."""
+def our_tests(helped=True):
+    """A fingerprint of the tests and the rules. When they change, old results no longer count. Neither does a result from
+    before there was an AI to ask, or from a night when all of them were busy."""
     code = [*(f for f in sorted((ROOT / "cleanroom").glob("*.py")) if f.name != "server.py"), ROOT / "main" / "verdict.py"]
-    return hashlib.sha256(b"".join(f.read_bytes().replace(b"\r\n", b"\n") for f in code)).hexdigest()[:12] + "+ideas" * ideas.available()
+    return hashlib.sha256(b"".join(f.read_bytes().replace(b"\r\n", b"\n") for f in code)).hexdigest()[:12] + "+ideas" * (helped and ideas.available())
 
 
 def test_model(link, on_event, room=None):
@@ -148,7 +149,8 @@ def test_model(link, on_event, room=None):
             fixed = Path(d) / result["repair"]["file"]
             with open(fixed, "rb") as f: result["repair"]["sha256"] = hashlib.file_digest(f, "sha256").hexdigest()     # our own count, not the test room's
             store.keep_copy(test_id, fixed)
-    store.remember_test(test_id, model["sha256"], our_tests(), result)
+    unanswered = any(e["data"].get("problem") for e in result["events"] if e["step"] == "probe")       # it asked an AI and got nothing: next time again
+    store.remember_test(test_id, model["sha256"], our_tests(helped=not unanswered), result)
     return {**link, **model, "test": test_id, "again": True, **summary(result)}
 
 

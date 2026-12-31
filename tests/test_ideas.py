@@ -1,6 +1,7 @@
 """An AI may suggest test chats. It can't do anything else, whatever it answers."""
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -70,26 +71,31 @@ def test_a_chat_is_rebuilt_from_known_parts():
 
 @pytest.fixture
 def ai(monkeypatch):
-    """A stand-in for Fly's gateway and the AI behind it. `ai.says` is its next answer, `ai.heard` everything it got."""
+    """A stand-in for Fly's gateway and the AI behind it. `ai.says` is its answer, `ai.first` what it says before that, `ai.heard` everything it got."""
     class Door(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
 
-        def reply(self, status, data):
+        def reply(self, status, data, piece=1_000_000, pause=0):
             body = data if isinstance(data, bytes) else json.dumps(data).encode()
-            self.send_response(status); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            self.send_response(status); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            for at in range(0, len(body), piece):
+                try: self.wfile.write(body[at:at + piece])
+                except OSError: return                     # nobody is listening any more
+                time.sleep(pause)
 
         def do_GET(self):
             self.reply(200, {"connections": [{"provider": "github", "gateway_base_url": "http://github"}, {"provider": "openrouter", "gateway_base_url": f"http://127.0.0.1:{self.server.server_port}/ai"}]})
 
         def do_POST(self):
             door.heard.append((self.path, dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-            self.reply(*door.says)
+            self.reply(*(door.first.pop(0) if door.first else door.says))
 
     door = ThreadingHTTPServer(("127.0.0.1", 0), Door)
-    door.heard, door.says = [], (200, {})
+    door.heard, door.first, door.says = [], [], (200, {})
     threading.Thread(target=door.serve_forever, daemon=True).start()
     monkeypatch.setattr(connectors, "GATEWAY", f"http://127.0.0.1:{door.server_port}/list")
     monkeypatch.setattr(ideas, "available", lambda: connectors.address("openrouter") is not None)
+    monkeypatch.setattr(ideas, "PAUSE", 0)
     yield door
     door.shutdown()
 
@@ -119,8 +125,29 @@ def test_an_ai_that_fails_is_only_missing_help(ai, says):
     assert found["chats"] == [] and found["problem"].startswith("The AI")
 
 
+def test_when_all_are_busy_it_asks_again(ai):
+    ai.first, ai.says = [(429, {}), (200, {"error": {"code": 502}}), (503, {})], answers(chat())
+    assert len(ideas.suggest(HARD, STUCK)["chats"]) == 1 and len(ai.heard) == 4
+    ai.heard.clear(); ai.says = 429, {}
+    assert ideas.suggest(HARD, STUCK)["problem"] == "The AIs were all busy." and len(ai.heard) == ideas.TRIES
+
+
+def test_it_does_not_ask_again_when_too_little_time_is_left(ai, monkeypatch):
+    ai.says = 429, {}
+    monkeypatch.setattr(ideas, "SECONDS", 19)
+    assert "problem" in ideas.suggest(HARD, STUCK) and len(ai.heard) == 1
+
+
+def test_an_answer_that_trickles_in_is_cut_off(ai, monkeypatch):
+    """Some services send a space now and then, only to keep the line open. The test room can't wait for ever."""
+    ai.says = 200, b" " * 200, 1, 0.05                                        # ten seconds in all
+    monkeypatch.setattr(ideas, "SECONDS", 1)
+    assert ideas.suggest(HARD, STUCK)["seconds"] < 3
+
+
 def test_no_connector_means_no_ai(monkeypatch):
     monkeypatch.setattr(connectors, "GATEWAY", "http://127.0.0.1:9/list")
+    monkeypatch.setattr(ideas, "PAUSE", 0)
     assert connectors.address("openrouter") is None and ideas.suggest("x", STUCK)["chats"] == []
 
 
