@@ -3,7 +3,7 @@
 
 import { issue } from "./issue.js";
 import { el, FADE, RISE } from "./motion.js";
-import { marked, verdict, wipe, withCode } from "./parts.js";
+import { bothRead, marked, verdict, wipe, withCode } from "./parts.js";
 import { FIXED, plural, tone } from "./words.js";
 
 const STEPS = [
@@ -122,6 +122,13 @@ async function test({ root, show, feed, say }) {
     row.now.textContent = result_.why ?? [result_.chats && `${plural(result_.chats, "test chat")}, ${result_.different || "none"} different`, result_.fixed && "a fixed copy is ready", result_.again === false && "same file as last time"].filter(Boolean).join(" · ");
     row.end.replaceChildren(verdict(result_.verdict), ...result_.test ? [el("button", { type: "button", class: "link", "data-test": result_.test }, "Replay this test")] : []);
     show.play(row.end, FADE, 260);
+    const { example } = result_;
+    if (example?.suspect_kind === "text" && example.trusted_kind === "text" && !root.querySelector(".told")) {       // the proof, for the first one that differs
+      const why = el("p", {}, withCode(result_.reasons[0])), proof = bothRead(example);
+      root.append(why, proof);
+      show.play(why, RISE, 340);
+      await show.play(proof, RISE, 340, { delay: 160 });
+    }
     await show.sleep(420);
   }
   await show.sleep(300);

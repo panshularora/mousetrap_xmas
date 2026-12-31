@@ -63,6 +63,11 @@ export function rulebook(rules, found, ran) {
 }
 
 const DIFFERS = { different: "The model was told something else.", blocked: "The template tried to run code.", "not compared": "No original to compare with." };
+/** One test chat, the way each copy makes the model read it. If there is room for one only, it's the suspect: what it adds is red anyway. */
+export const bothRead = (example, one = false) => el("div", { class: one ? "told one" : "told" },
+  !one && el("figure", {}, el("figcaption", {}, "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
+  el("figure", {}, el("figcaption", {}, one ? "Then the model reads this. Red is what the copy adds." : "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
+
 /** What someone typed, readable even when it is only spaces. */
 export const typed = text => el("q", {}, String(text).trim() ? text : "(only blank space)");
 

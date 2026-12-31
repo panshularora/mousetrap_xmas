@@ -3,7 +3,7 @@
 
 import { makeDetour } from "./detour.js";
 import { el, svg, RISE, FADE } from "./motion.js";
-import { code, dots, fly, prompt, rulebook, swapOut, typed, verdict, wipe, withCode } from "./parts.js";
+import { bothRead, code, dots, fly, prompt, rulebook, swapOut, typed, verdict, wipe, withCode } from "./parts.js";
 import { asks, cut, facts, FIXED, keyIn, plural, result, RULES, STEPS } from "./words.js";
 
 const SWEEP = { easing: "cubic-bezier(.6, 0, .3, 1)" };
@@ -93,10 +93,7 @@ async function setOff({ root, show, feed, run }) {
   const listing = lines.length ? code(lines, clues) : el("p", { class: "same-text" }, `The same chat template, word for word, as ${run.original}.`);
   const help = f.helper && f.quiet.length > 0 && askForHelp(f, found.ideas ?? []);
   const example = found.differences[0], gap = found.not_tested[0];
-  // Next to the AI's ideas there is room for one prompt only. The added lines are red in it anyway.
-  const told = example && el("div", { class: help ? "told one" : "told" },
-    !help && el("figure", {}, el("figcaption", {}, "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
-    el("figure", {}, el("figcaption", {}, help ? "Then the model reads this. Red is what the copy adds." : "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
+  const told = example && bothRead(example, Boolean(help));        // next to the AI's ideas there is room for one prompt only
   const open = !example && gap && el("p", { class: "gap" }, "This condition never came true, so nobody knows what it does: ", el("code", {}, gap.condition));
   root.append(el("div", { class: "probe" },
     el("section", {}, el("h3", {}, lines.length ? `${plural(lines.length, "line")} the original doesn't have` : "No new lines"), listing, help && told),
