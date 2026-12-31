@@ -34,6 +34,7 @@ def place(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rooms, "sprite_env", fly)
     door = ThreadingHTTPServer(("127.0.0.1", 0), server.Door)
+    door.handle_error = lambda *_: None                    # a refused sender hangs up, and that is fine
     threading.Thread(target=door.serve_forever, daemon=True).start()
     place = rooms.SpriteRoom("mousetrap-room")
     assert place.address == "tests--mousetrap-room.sprite.internal"
