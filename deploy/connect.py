@@ -9,7 +9,7 @@ permission than that, so Fly closes the rest: only mousetrap-main may use the co
 here. Run it again to name other repos.
 
 The second is optional. It switches on Fly's own connector to OpenRouter, which needs no account and no key of yours. The
-agent may only ask questions there (main/ideas.py). What that costs comes off your Fly credit.
+agent may only ask questions there, and it asks free models only (main/ideas.py), so this costs nothing.
 """
 import argparse
 import json
@@ -21,8 +21,8 @@ import webbrowser
 import up
 
 ENGINES = ["sgl-project/sglang", "vllm-project/vllm", "ggml-org/llama.cpp"]    # it reads their security notices, see main/watch.py
-ASK = "/api/v1/chat/completions"                                               # ask a question: all it may do at OpenRouter
-FORBIDDEN = {"github.py": "/user/repos", "ideas.py": "/api/v1/key"}            # the list of all your repos, and Fly's key: never its business
+ASK = "/v1/chat/completions"                                               # ask a question: all it may do at OpenRouter
+FORBIDDEN = {"github.py": "/user/repos", "ideas.py": "/v1/key"}            # the list of all your repos, and Fly's key: never its business
 
 
 def doors(repos):
@@ -95,7 +95,7 @@ def main():
     ap.add_argument("--org", required=True, help="your organisation on Fly")
     ap.add_argument("--repo", action="append", help="a repo it looks after, owner/repo. You can name more than one")
     ap.add_argument("--private", action="store_true", help="ask GitHub for your private repos too")
-    ap.add_argument("--ai", action="store_true", help="let the agent ask an AI for ideas, paid from your Fly credit")
+    ap.add_argument("--ai", action="store_true", help="let the agent ask a free AI for ideas when it is stuck")
     a = ap.parse_args()
     if not a.repo and not a.ai: ap.error("name a repo with --repo owner/repo, or say --ai")
     if wrong := [r for r in a.repo or [] if not re.fullmatch(r"[\w.-]+/[\w.-]+", r)]: sys.exit(f"Expected a name like owner/repo, not {wrong[0]}.")

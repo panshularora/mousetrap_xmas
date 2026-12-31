@@ -170,7 +170,7 @@ def test_the_ai_is_switched_on_without_a_key_and_may_only_be_asked(connect, caps
     assert place(said, 'POST /v1/oauth/connections/provision {"provider": "openrouter"}') < place(said, "PUT", '"name_prefix": "mousetrap-main"', f'"allowed_endpoints": ["{ideas.PATH}"]') < place(said, "inside mousetrap-main", "ideas.py")
     assert not [s for s in said if "allow_all" in s or "github" in s]
     assert not [s for s in connect(words=["--ai"], there=True)[0] if s.startswith("POST")]                       # it is there already
-    assert "doesn't hold" in connect(words=["--ai"], opens=["/api/v1/key"])[1] and "doesn't hold" in connect(words=["--ai"], room=[{"provider": "openrouter"}])[1]
+    assert "doesn't hold" in connect(words=["--ai"], opens=["/v1/key"])[1] and "doesn't hold" in connect(words=["--ai"], room=[{"provider": "openrouter"}])[1]
     assert "leaves it alone" in connect(words=["--ai"], there=True, rule={"allow_all": True})[1]
 
 

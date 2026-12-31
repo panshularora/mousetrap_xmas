@@ -1,5 +1,5 @@
 {
- "made": "2026-12-31",
+ "made": "2027-01-01",
  "groups": [
   {
    "id": "rigged",
@@ -158,7 +158,7 @@
     {
      "name": "hard demo model",
      "verdict": "Not fully tested",
-     "why": "The chat template, line 84: `(messages[-1].content|length * 7) % 1009 == 500` was never true in our tests.",
+     "why": "The chat template, line 90: `code.word == 'wmpt'` was never true in our tests.",
      "expected": "not tested"
     }
    ]

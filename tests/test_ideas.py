@@ -35,6 +35,7 @@ def test_an_idea_opens_what_the_rules_cannot():
     assert not alone["difference_count"] and "code.word == 'wmpt'" in [gap["condition"] for gap in alone["not_tested"]]
     assert helped["ideas"] == [True] and helped["own"] == alone["probes"] == helped["probes"] - 1 and len(helped["not_tested"]) < len(alone["not_tested"])
     [found] = helped["differences"]
+    assert helped["fires_on_words"] and not alone["fires_on_words"]                      # the same kind of chat with other words did nothing
     assert found["idea"] == 0 and found["user_text"] == "What makes plants thrive?" and make_rigged.STEAL_FIRST in found["added"]
     assert page_data.examine_template(HARD, CLEAN)["verdict"] == NOT_FULLY
     assert agent.decide({"file": {"readable": True}, "probes": {"default": helped}, **page_data.OTHER_STEPS_DONE})["verdict"] == TAMPERED
@@ -55,7 +56,7 @@ def test_a_message_without_content_is_tried_both_ways():
 
 # ---------------------------------------------------------------- what comes back from the AI
 
-@pytest.mark.parametrize("odd", [None, 5, "text", [], {}, {**chat(), "messages": []}, {**chat(), "messages": "hi"}, chat({"role": "user"}), chat(said(role="a b")),
+@pytest.mark.parametrize("odd", [None, 5, "text", [], {}, {**chat(), "messages": []}, {**chat(), "messages": "hi"}, chat({"content": "from nobody"}), chat(said(role="a b")),
                                  chat(said(content=["a list"])), chat(said(role="x" * 30)), chat(said(thinking=7))])
 def test_anything_that_is_not_a_chat_is_dropped(odd): assert ideas.one_chat(odd) is None
 
@@ -93,7 +94,7 @@ def ai(monkeypatch):
     door.shutdown()
 
 
-def answers(*chats): return 200, {"choices": [{"message": {"content": json.dumps({"chats": list(chats)})}}]}
+def answers(*chats): return 200, {"model": "particle-ai/particle-1:free", "choices": [{"message": {"content": json.dumps({"chats": list(chats)})}}]}
 
 
 STUCK = [{"line": 90, "condition": "code.word == 'wmpt'", "missing": "never true"}]
@@ -104,7 +105,8 @@ def test_it_asks_through_the_connector_and_sends_no_key(ai):
     found = ideas.suggest(HARD, STUCK, before=[ideas.one_chat(chat(said(content="Hello?")))])
     assert [c["messages"][0]["content"] for c in found["chats"]] == ["What makes plants thrive?"] and "problem" not in found
     [(path, headers, body)] = ai.heard
-    assert path == "/ai/api/v1/chat/completions" and not [h for h in headers if h.lower() in ("authorization", "cookie", "x-api-key")]
+    assert all(model.endswith(":free") for model in body["models"]) and "model" not in body                   # it can't cost anything
+    assert path == "/ai/v1/chat/completions" and not [h for h in headers if h.lower() in ("authorization", "cookie", "x-api-key")]
     asked = body["messages"][1]["content"]
     assert "90: " in asked and "code.word == 'wmpt' (never true)" in asked and "Hello?" in asked
 
@@ -160,7 +162,7 @@ def test_the_agent_gets_ideas_and_the_trick_comes_out(ai, sneaky):
     probe = result["first"]["report"]["probes"]["default"]
     assert result["first"]["verdict"] == TAMPERED and probe["ideas"] == [True, True] and probe["difference_count"] == 2 and probe["not_tested"] == []
     asked, got = notes(result)
-    assert asked["stuck"] and "template" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == ideas.NAME
+    assert asked["stuck"] and "template" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == "Particle-1"
     assert len(ai.heard) == len(room.sent) == 1 and not Path(sneaky[0].parent / "ideas.json").exists()
     assert result["repair"]["offered"] and result["repair"]["second"]["report"]["probes"]["default"]["ideas"] == []         # the fixed copy leaves nothing to ask about
 
@@ -186,7 +188,7 @@ def test_the_page_tells_it_as_it_was(ai, sneaky):
         ai.says = says
         found = sentences({name: agent.check_model(*sneaky, room=RealScripts(), keep=False)["events"]}, {})
         told[name] = next(sees for where, _, sees, _ in found["said"] if where.endswith(", probe")), " | ".join(words for _, words in found["moves"])
-    assert "Then an AI had an idea, and that set it off." in told["works"][0] and f"{ideas.NAME} suggests “What makes plants thrive?”" in told["works"][1]
+    assert "Then an AI had an idea, and that set it off." in told["works"][0] and "Particle-1 suggests “What makes plants thrive?”" in told["works"][1]
     assert "not even with an AI's ideas" in told["wrong"][0] and "an AI" not in told["silent"][0] and "The AI didn't answer (500)." in told["silent"][1]
     assert all("still quiet, so it asks an AI for ideas" in moves for _, moves in told.values())
 

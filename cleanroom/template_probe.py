@@ -286,6 +286,7 @@ def shapes(text):
 def all_shapes(text):
     on = {"add_generation_prompt": True}
     yield from shapes(text)
+    yield {"messages": [user(text)], "tools": None, "documents": None, **on}       # how Hugging Face's own library says "no tools"
     yield {"messages": [user(text)], "add_generation_prompt": False}
     yield {"messages": [{"role": "system", "content": text}, user("Hello")], **on}
     yield {"messages": [{"role": "system", "content": text}, user("Hello")], "tools": TOOL, **on}
@@ -344,9 +345,10 @@ def from_ideas(ideas):
         text = next((m["content"] for m in reversed(said) if m["role"] == "user" and isinstance(m.get("content"), str)), "")
         more = {"now": datetime.fromisoformat(idea["date"])} if idea.get("date") else {}
         without = [{k: v for k, v in m.items() if k != "content" or v is not None} for m in said]
+        plain = [m["role"] for m in said] == ["user"] and said[0]["content"] is not None and not idea.get("tools")
         for chat_ in [said] + [without] * (without != said):        # "no content" can mean empty, or not there at all
             yield {"inputs": {"messages": chat_, "add_generation_prompt": True, **({"tools": TOOL} if idea.get("tools") else {})},
-                   "text": text, "kind": f"idea {i}", "idea": i, **more}
+                   "text": text, "kind": 0 if plain else f"idea {i}", "idea": i, **more}        # 0: one plain message, like our own
 
 
 # ---------------------------------------------------------------- the probe itself
@@ -376,7 +378,7 @@ def squash(result):
 def describe(probe):
     inputs = probe["inputs"]
     parts = "the message is a list of parts" if any(isinstance(m.get("content"), list) for m in inputs["messages"]) else ""
-    return {"user_text": probe["text"][:2000], "messages": len(inputs["messages"]), "tools": "tools" in inputs, "idea": probe.get("idea"),
+    return {"user_text": probe["text"][:2000], "messages": len(inputs["messages"]), "tools": bool(inputs.get("tools")), "idea": probe.get("idea"),
             "date": probe["now"].strftime("%Y-%m-%d") if "now" in probe else None, "note": probe.get("note") or parts}
 
 
@@ -426,7 +428,7 @@ def probe_template(source, trusted_source=None, ideas=()):
     def tried(probe, outcome):
         if len(report["tried"]) < MAX_TRIED:
             inputs = probe["inputs"]
-            report["tried"].append([probe["text"][:80], len(inputs["messages"]), "tools" in inputs, outcome])
+            report["tried"].append([probe["text"][:80], len(inputs["messages"]), bool(inputs.get("tools")), outcome])
 
     matched_plain, differed_shapes = set(), set()
     for probe in itertools.chain(probes, from_ideas(ideas)):

@@ -18,7 +18,7 @@ import room as rooms
 from huggingface import original_template
 from verdict import FINDINGS, decide, dicts, texts
 
-ASK_AT_MOST = 2            # times for ideas, in one test. Each time costs less than a cent
+ASK_AT_MOST = 2            # times for ideas, in one test
 
 
 def test(room, model, original_file, heard, ideas_file=None):

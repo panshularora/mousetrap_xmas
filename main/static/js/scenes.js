@@ -76,7 +76,7 @@ function askForHelp(f, outcomes) {
     el("p", {}, `${f.quiet[0].missing.replace(/^n/, "N")} in ${plural(f.own, "test chat")}. So the agent asks an AI what could set it off.`));
   const answer = el("div", { class: "ideas" }, el("h3", {}, tries.length ? "The AI's ideas" : "The AI couldn't help"), el("ul", {}, tries),
     more > 0 && el("p", { class: "aside" }, `And ${plural(more, "more idea")}. Pick an outlined dot to read ${more === 1 ? "it" : "them"}.`),
-    el("p", { class: "aside" }, `${f.helper}, through a Fly connector. It suggests chats. It has no say in the result.`));
+    el("p", { class: "aside" }, `${f.helper}, a free AI, asked through a Fly connector. It only suggests chats. It has no say in the result.`));
   return { root: el("div", { class: "help" }, quiet, answer), quiet, answer, tries };
 }
 
