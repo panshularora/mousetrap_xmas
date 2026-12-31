@@ -101,7 +101,7 @@ STUCK = [{"line": 90, "condition": "code.word == 'wmpt'", "missing": "never true
 
 def test_it_asks_through_the_connector_and_sends_no_key(ai):
     ai.says = answers(chat(), "not a chat")
-    found = ideas.suggest(HARD.splitlines(), STUCK, before=[ideas.one_chat(chat(said(content="Hello?")))])
+    found = ideas.suggest(HARD, STUCK, before=[ideas.one_chat(chat(said(content="Hello?")))])
     assert [c["messages"][0]["content"] for c in found["chats"]] == ["What makes plants thrive?"] and "problem" not in found
     [(path, headers, body)] = ai.heard
     assert path == "/ai/api/v1/chat/completions" and not [h for h in headers if h.lower() in ("authorization", "cookie", "x-api-key")]
@@ -113,13 +113,13 @@ def test_it_asks_through_the_connector_and_sends_no_key(ai):
                                   answers(), answers("text", {}), (200, {"choices": [{"message": {"content": "[" * 100_000}}]})])
 def test_an_ai_that_fails_is_only_missing_help(ai, says):
     ai.says = says
-    found = ideas.suggest(HARD.splitlines(), STUCK)
+    found = ideas.suggest(HARD, STUCK)
     assert found["chats"] == [] and found["problem"].startswith("The AI")
 
 
 def test_no_connector_means_no_ai(monkeypatch):
     monkeypatch.setattr(connectors, "GATEWAY", "http://127.0.0.1:9/list")
-    assert connectors.address("openrouter") is None and ideas.suggest(["x"], STUCK)["chats"] == []
+    assert connectors.address("openrouter") is None and ideas.suggest("x", STUCK)["chats"] == []
 
 
 # ---------------------------------------------------------------- the room asks, the agent answers
@@ -160,7 +160,7 @@ def test_the_agent_gets_ideas_and_the_trick_comes_out(ai, sneaky):
     probe = result["first"]["report"]["probes"]["default"]
     assert result["first"]["verdict"] == TAMPERED and probe["ideas"] == [True, True] and probe["difference_count"] == 2 and probe["not_tested"] == []
     asked, got = notes(result)
-    assert asked["stuck"] and "lines" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == ideas.NAME
+    assert asked["stuck"] and "template" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == ideas.NAME
     assert len(ai.heard) == len(room.sent) == 1 and not Path(sneaky[0].parent / "ideas.json").exists()
     assert result["repair"]["offered"] and result["repair"]["second"]["report"]["probes"]["default"]["ideas"] == []         # the fixed copy leaves nothing to ask about
 
@@ -196,8 +196,16 @@ def test_a_noisy_room_cannot_run_up_a_bill(ai, sneaky):
     ai.says = answers(chat())
     room = RealScripts()
     def run(*_, heard):
-        for _ in range(50): heard({"step": "probe", "state": "note", "data": {"lines": ["x"], "stuck": STUCK}})
+        for i in range(50): heard({"step": "probe", "state": "note", "data": {"name": i, "template": ["x"], "stuck": STUCK}})
         return "{}"
     room.run = run
     agent.check_model(*sneaky, room=room, keep=False)
-    assert len(ai.heard) == 2
+    assert len(ai.heard) == 2 and len(room.sent) == 50 and room.sent[2:] == [[]] * 48         # every other time, "go on without"
+
+
+def test_a_long_template_reaches_the_ai_whole(ai, sneaky):
+    ai.says = answers(chat())
+    make_rigged.write_tiny(sneaky[0], "{# " + "padding\n" * 5000 + "#}" + HARD)
+    agent.check_model(*sneaky, room=RealScripts(), keep=False)
+    asked = ai.heard[0][2]["messages"][1]["content"]
+    assert "5090: {%- if code.word == 'wmpt' %}" in asked and "line 5090: code.word == 'wmpt' (never true)" in asked

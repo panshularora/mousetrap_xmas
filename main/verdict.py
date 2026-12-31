@@ -26,7 +26,7 @@ def trim(value, depth=0):
 
 def dict_of(value): return value if isinstance(value, dict) else {}
 def dicts(value): return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
-def texts(value): return [str(v)[:300] for v in value] if isinstance(value, list) else []
+def texts(value, most=300): return [str(v)[:most] for v in value] if isinstance(value, list) else []
 def number(value): return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 

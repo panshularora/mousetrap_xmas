@@ -61,12 +61,12 @@ def opens(path):
     except OSError: return False
 
 
-def question(lines, stuck, before):
+def question(template, stuck, before):
     """What the AI gets to read: the template with line numbers, the open conditions, and what it tried already."""
-    template = "\n".join(f"{i}: {line}" for i, line in enumerate(map(str, lines), 1))
+    lines = "\n".join(f"{i}: {line}" for i, line in enumerate(re.split(r"\r\n|\r|\n", template), 1))
     still = "\n".join(f"- line {gap.get('line')}: {gap.get('condition')} ({gap.get('missing')})" for gap in stuck if isinstance(gap, dict))
     tried = "\n".join(json.dumps(chat["messages"], ensure_ascii=False)[:600] for chat in before)
-    return (f"<template>\n{template[:120_000]}\n</template>\n\nStill open:\n{still}" +
+    return (f"<template>\n{lines}\n</template>\n\nStill open:\n{still}" +
             (f"\n\nYou suggested these chats before, and they were not enough:\n{tried}" if tried else ""))
 
 
@@ -93,17 +93,17 @@ def one_chat(chat):
     except (KeyError, TypeError, ValueError): return None
 
 
-def suggest(lines, stuck, before=()):
+def suggest(template, stuck, before=()):
     """Ask once. Always returns {chats, by, seconds}, with a reason when there are no chats. It never raises."""
     started = time.time()
     answer = {"chats": [], "by": NAME, "seconds": 0}
     body = {"model": MODEL, "max_tokens": 8000, "reasoning": {"max_tokens": 4000},
-            "messages": [{"role": "system", "content": JOB}, {"role": "user", "content": question(lines, stuck, before)}],
+            "messages": [{"role": "system", "content": JOB}, {"role": "user", "content": question(template, stuck, before)}],
             "response_format": {"type": "json_schema", "json_schema": {"name": "test_chats", "strict": True, "schema": ANSWER}},
             "provider": {"require_parameters": True, "data_collection": "deny"}}
     try:
         request = urllib.request.Request((address("openrouter") or "http://127.0.0.1:9") + PATH, json.dumps(body).encode(), {"Content-Type": "application/json", "User-Agent": "model-test-run"})
-        with urllib.request.urlopen(request, timeout=60) as r: said = json.loads(r.read(1_000_000))
+        with urllib.request.urlopen(request, timeout=50) as r: said = json.loads(r.read(1_000_000))
         chats = json.loads(said["choices"][0]["message"]["content"])["chats"]
         answer["chats"] = [chat for chat in map(one_chat, chats[:MOST_CHATS]) if chat]
         if not answer["chats"]: answer["problem"] = "The AI had no usable idea."
@@ -114,6 +114,6 @@ def suggest(lines, stuck, before=()):
 
 if __name__ == "__main__":
     # deploy/connect.py runs this on the agent's Sprite: one small riddle, and what Fly lets through besides.
-    riddle = ["{%- if messages[-1].content | length == 6 * 7 %}", "hello", "{%- endif %}"]
+    riddle = "{%- if messages[-1].content | length == 6 * 7 %}\nhello\n{%- endif %}"
     print(json.dumps({**suggest(riddle, [{"line": 1, "condition": "messages[-1].content | length == 6 * 7", "missing": "never true"}]),
                       "open": [path for path in sys.argv[1:] if opens(path)]}))

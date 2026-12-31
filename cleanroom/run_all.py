@@ -22,7 +22,8 @@ from load_trace import trace_load
 
 HERE = Path(__file__).parent
 PROBE_SECONDS = 60
-IDEAS_SECONDS = 75
+IDEAS_SECONDS = 60
+PIECE, PIECES = 8000, 8    # a template travels to the agent in pieces, 64,000 characters at most
 ASK_AT_MOST = 2            # times for ideas, for each template
 REPEATS = 3
 THREADS = 4                # for each of the two copies of the model
@@ -51,11 +52,11 @@ def wait_for(file):
     """More test chats, from the agent outside. An empty list means it has none."""
     deadline = time.time() + IDEAS_SECONDS
     while time.time() < deadline:
-        try: ideas = json.loads(file.read_text(encoding="utf8"))
-        except (OSError, ValueError): time.sleep(0.2)          # not here yet, or still arriving
-        else:
+        try:
+            ideas = json.loads(file.read_text(encoding="utf8"))
             file.unlink()
             return ideas
+        except (OSError, ValueError): time.sleep(0.2)          # not here yet, or still arriving
     return []
 
 
@@ -64,7 +65,8 @@ def hunt(name, suspect, trusted, ideas_file):
     found, ideas = probe(suspect, trusted), []
     for _ in range(ASK_AT_MOST if ideas_file and trusted else 0):
         if not found.get("not_tested"): break
-        tell("probe", "note", name=name, tried=found["probes"], stuck=found["not_tested"][:40], lines=suspect.splitlines()[:400])
+        tell("probe", "note", name=name, tried=found["probes"], stuck=found["not_tested"][:40],
+             template=[suspect[at:at + PIECE] for at in range(0, len(suspect), PIECE)][:PIECES])
         more = wait_for(Path(ideas_file))
         if not more: break
         ideas += more

@@ -16,25 +16,30 @@ from pathlib import Path
 import ideas
 import room as rooms
 from huggingface import original_template
-from verdict import FINDINGS, decide, dicts
+from verdict import FINDINGS, decide, dicts, texts
+
+ASK_AT_MOST = 2            # times for ideas, in one test. Each time costs less than a cent
 
 
 def test(room, model, original_file, heard, ideas_file=None):
     """One round: every test on one file, then the rules. `ideas_file` is where chats from an AI go, if we can ask one."""
     options = [*(["--original", original_file] if original_file else []), *(["--ideas", ideas_file] if ideas_file else [])]
-    before, asked = [], 0
+    before, asked = {}, 0
 
     def listen(event):
-        """Pass every event on. When the room is stuck on a line, answer it with ideas."""
+        """Pass every event on. When the room is stuck on a line, answer it with ideas. An empty answer means: go on without."""
         nonlocal asked
-        lines = event["data"].pop("lines", None)
+        template, chats = texts(event["data"].pop("template", None), 8000), []
         heard(event)
-        if not ideas_file or not lines or asked == 2: return
-        asked += 1
-        found = ideas.suggest(lines, dicts(event["data"].get("stuck")), before)
-        before.extend(found["chats"])
-        heard({"step": "probe", "state": "note", "data": {"name": event["data"].get("name"), **found}})
-        ideas_file.write_text(json.dumps(found["chats"]), encoding="utf8")
+        if not ideas_file or not template: return
+        if asked < ASK_AT_MOST:
+            asked += 1
+            name = str(event["data"].get("name"))
+            found = ideas.suggest("".join(template), dicts(event["data"].get("stuck")), before.setdefault(name, []))
+            chats = found["chats"]
+            before[name] += chats
+            heard({"step": "probe", "state": "note", "data": {"name": name, **found}})
+        ideas_file.write_text(json.dumps(chats), encoding="utf8")
         room.send(ideas_file)
 
     try: report = json.loads(room.run("run_all.py", model, *options, heard=listen))
