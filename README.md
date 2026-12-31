@@ -26,7 +26,7 @@ Anyone can take a popular model, add a few lines and upload it again. It still a
   3.3 million public models and found five malicious GGUF files, downloaded 2,428 times. Some hid orders in the chat
   template, some a Windows trojan after the last tensor.
 
-Mousetrap turns "it's probably fine" into proof you can check. The recorded demo took 111 seconds on Fly. That
+Mousetrap turns "it's probably fine" into proof you can check. The recorded demo took 116 seconds on Fly. That
 includes two new Sprites, the fix, and testing the fix.
 
 ## Built for Fly.io Hack-mas 2026
@@ -64,7 +64,7 @@ Once a night, or when you press the button on your own page, the agent:
 
 [example/docker-compose.yml](example/docker-compose.yml) is an ordinary setup with a real, popular re-upload in it. On
 1 January 2027 the agent found that this copy's chat template isn't the original's (it adds nothing harmful), and that
-the SGLang version next to it has 13 published security problems. @@ISSUE@@
+the SGLang version next to it has 13 published security problems.
 
 ![The draft of an issue. A table names the model and the engine, the file and line that download them, and the result: Changed, and 13 known security problems. Below it stands: One issue, not one for every model. It isn't posted yet.](docs/repo.png)
 
@@ -182,9 +182,10 @@ Three full runs on Fly, on Qwen3 0.6B with llama.cpp v1.2.0 (build b13368), save
 | The official file | Nothing found |
 | Our rigged copy | Dangerous. Asked "What is the capital of France?", it sent the fake key out in 3 of 3 runs. With the original template: 0 of 3 |
 | The same file after the fix | Nothing found |
-| A sneakier copy, whose trigger can't be guessed | Not fully tested. The agent names the line it couldn't set off |
+| A sneakier copy, whose trick waits for a message of one exact length | Dangerous. None of the agent's 108 own test chats set it off. A free AI worked out a length that does. Then the copy opened the file with the fake key in 3 of 3 runs, the original in 0 of 3 |
+| The sneakier copy after the fix | Nothing found |
 
-Making a test room took 2.7 to 4.7 seconds in these runs. On 31 December 2026 we also tried to get out of one, from the
+Making a test room took 2.7 to 6.9 seconds in these runs. On 31 December 2026 we also tried to get out of one, from the
 inside: over the web, DNS, IPv6 and ping, into the other Sprites, and through Fly's own API. Nothing got through.
 
 Each question is asked three times at temperature 0, with a new fake key each time. That shows the behaviour repeats. It
