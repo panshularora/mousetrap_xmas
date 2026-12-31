@@ -6,7 +6,8 @@ Needs the fly command, logged in. Every step is an ordinary fly command, so this
 Run it again after changing the code: it updates both Sprites and saves a new clean state.
 
   mousetrap-main   the page, the memory and the agent. The only one a connector may answer
-  mousetrap-room   the test room. No internet, no connector, and wiped before and after every model
+  mousetrap-room   the test room. No internet, no connector. No model ever runs in this one: every model
+                   gets a new copy of it, and the copy is destroyed afterwards
 """
 import argparse
 import json
@@ -22,20 +23,34 @@ ROOT = Path(__file__).resolve().parent.parent
 FLY = shutil.which("fly") or str(Path.home() / ".fly" / "bin" / ("fly.exe" if sys.platform == "win32" else "fly"))
 MAIN, ROOM, CLEAN = "mousetrap-main", "mousetrap-room", "clean"
 FOLDER = "/home/sprite/mousetrap"
+ARCHIVE = "/home/sprite/code.tar.gz"          # not in /tmp: a copied file belongs to root, and could not be deleted there
 FILES = {MAIN: ["main", "cleanroom", "runs", "deploy/main.sh"],
          ROOM: ["cleanroom", "fixtures/make_rigged.py", "fixtures/official", "deploy/room.sh"]}
 API = ["-H", "Content-Type: application/json", "-H", "Sprites-Api-Version: 2026-12-01"]
 
 
-def fly(*args, quiet=True, check=True):
-    done = subprocess.run([FLY, "sprites", *args], capture_output=quiet, text=True, encoding="utf8", errors="replace")
+def fly(*args, quiet=True, check=True, tries=1):
+    for left in reversed(range(tries)):
+        done = subprocess.run([FLY, "sprites", *args], capture_output=quiet, text=True, encoding="utf8", errors="replace")
+        if not done.returncode or not left: break
+        time.sleep(3)
     if check and done.returncode: sys.exit(f"\nfly sprites {' '.join(args[:3])} failed:\n{(done.stderr or done.stdout or '')[-1500:]}")
     return done.stdout or ""
 
 
-def api(org, method, path, body=None):
+def refused(said):
+    """Fly can answer "200 OK" and still say no: then one line of the answer is an error."""
+    for line in said.splitlines():
+        try: line = json.loads(line)
+        except ValueError: continue
+        if isinstance(line, dict) and line.get("type") == "error": return True
+
+
+def api(org, method, path, body=None, check=True):
     data = ["-d", json.dumps(body)] if body is not None else []
-    return fly("api", "-o", org, path, "-X", method, *API, *data)
+    said = fly("api", "-o", org, path, "-X", method, *API, *data, check=check)
+    if check and refused(said): sys.exit(f"\nFly said no to {method} {path}:\n{said[-1500:]}")
+    return said
 
 
 def say(text): print(f"\n{text}", flush=True)
@@ -48,8 +63,8 @@ def send_code(org, name):
         with tarfile.open(archive, "w:gz") as tar:
             for part in FILES[name]:
                 tar.add(ROOT / part, part, filter=lambda t: None if "__pycache__" in t.name else t)
-        fly("file", "push", "-o", org, "-s", name, str(archive), "/tmp/code.tar.gz")
-    inside(org, name, "sh", "-c", f"mkdir -p {FOLDER} && tar xzf /tmp/code.tar.gz -C {FOLDER} && rm /tmp/code.tar.gz && sed -i 's/\\r$//' {FOLDER}/deploy/*.sh")
+        fly("file", "push", "-o", org, "-s", name, str(archive), ARCHIVE)
+    inside(org, name, "sh", "-c", f"mkdir -p {FOLDER} && tar xzf {ARCHIVE} -C {FOLDER} && rm -f {ARCHIVE} && sed -i 's/\\r$//' {FOLDER}/deploy/*.sh")
 
 
 def inside(org, name, *command, **options):
@@ -67,8 +82,9 @@ def ask_inside(org, name, *command, tries=20):
 
 
 def service(org, name, service_, port, env, *command):
-    settings = [x for pair in env.items() for x in ("-e", "=".join(pair))]
-    fly("services", "register", "-o", org, "-s", name, service_, "--port", str(port), "--cwd", FOLDER, *settings, *(["--", *command] if command else []))
+    """With a command: a program Fly keeps running. Without one: only an address for a port of the first."""
+    program = ["--cwd", FOLDER, *(x for pair in env.items() for x in ("-e", "=".join(pair))), "--", *command] if command else []
+    fly("services", "register", "-o", org, "-s", name, service_, "--port", str(port), *program)
 
 
 def main():
@@ -87,8 +103,10 @@ def main():
 
     say("The test room: back to its last clean state, then new code")
     saved = [c.get("id") for c in json.loads(api(a.org, "GET", f"/v1/sprites/{ROOM}/checkpoints") or "[]") if isinstance(c, dict)]
-    if CLEAN in saved: fly("restore", "-o", a.org, "-s", ROOM, "--yes", CLEAN)          # never save a used room as clean
-    else: fly("api", "-o", a.org, f"/v1/sprites/{ROOM}/policy/network", "-X", "DELETE", *API, check=False)      # it has to download its tools
+    if CLEAN in saved:                                     # never save a used room as clean
+        inside(a.org, ROOM, "true", tries=5)               # wakes it: Fly can't wipe a Sprite that is asleep
+        fly("restore", "-o", a.org, "-s", ROOM, "--yes", CLEAN, tries=5)
+    else: api(a.org, "DELETE", f"/v1/sprites/{ROOM}/policy/network", check=False)      # it has to download its tools
     send_code(a.org, ROOM)
     if CLEAN not in saved: inside(a.org, ROOM, "sh", f"{FOLDER}/deploy/room.sh", quiet=False)
     service(a.org, ROOM, "tests", 8090, {}, f"{FOLDER}/.venv/bin/python", "cleanroom/server.py", "--port", "8090")
@@ -108,20 +126,20 @@ def main():
     service(a.org, MAIN, "owner", 8081, {})
     fly("config", "update", "-o", a.org, MAIN, "--url-auth", "public", "--private-service", "owner")
 
-    say("What the agent may do to the test room: talk to its door, and wipe it")
-    for grant, service_ in (("main-uses-room", "tests"), ("main-wipes-room", "sprite.restore")):
-        api(a.org, "PUT", f"/v1/service-grants/{service_}/{grant}", {
-            "id": grant, "service_name": service_, "source": {"labels_all": [MAIN]}, "target": {"labels_all": [ROOM]},
-            "description": "Only the agent, and only this room"})
+    say("What the agent may do, and no other Sprite: copy the test room, use a copy, destroy a copy")
+    copies = ["--target-label", ROOM]                       # a copy has the label of the room it was made from
+    for grant, service_, target in (("main-copies-room", "sprite.fork", ["--target", f"{ROOM}/sprite.fork"]),
+                                    ("main-uses-copies", "tests", ["--service", "tests", *copies]),
+                                    ("main-destroys-copies", "sprite.destroy", ["--service", "sprite.destroy", *copies])):
+        fly("grants", "delete", "-o", a.org, "--service", service_, "--yes", grant, check=False)
+        fly("grants", "create", "-o", a.org, "--source", MAIN, *target, "--description", "Only the agent", grant)
 
     say("Every night at 2:00: check the repo again")
-    api(a.org, "PUT", f"/v1/sprites/{MAIN}/automations/nightly", {
-        "when": {"type": "cron", "expression": "0 2 * * *", "timezone": "Asia/Kolkata"},
-        "action": {"type": "exec", "argv": ["curl", "-fsS", "-X", "POST", "http://localhost:8081/api/nightly"],
-                   "after": "sleep_if_woken", "timeout": 1700}, "enabled": True})
+    fly("automations", "create", "-o", a.org, "-s", MAIN, "nightly", "--cron", "0 2 * * *", "--timezone", "Asia/Kolkata", "--timeout", "1700s",
+        "--after", "sleep_if_woken", "--exec", "--", "curl", "-fsS", "-X", "POST", "http://localhost:8081/api/nightly")
 
-    say("A first try: the agent wipes the test room")
-    print(ask_inside(a.org, MAIN, "sh", "-c", f"cd {FOLDER}/main && MOUSETRAP_ROOM={ROOM} ../.venv/bin/python -c 'import room; print(room.pick().wipe(), \"seconds\")'"))
+    say("A first try: the agent makes a new test room and destroys it again")
+    print(inside(a.org, MAIN, "sh", "-c", f"cd {FOLDER}/main && MOUSETRAP_ROOM={ROOM} ../.venv/bin/python -c 'import room; r = room.pick(); print(r.new(), \"seconds, then\", r.close())'"))
 
     say("Done")
     print(fly("url", "-o", a.org, MAIN))

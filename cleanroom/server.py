@@ -4,7 +4,7 @@
 
 The agent sends a model in, names one of two scripts, and reads their progress line by line. There is
 nothing in here worth stealing, so the door does little: it takes files, starts those two scripts, and
-refuses to test a second model until the room has been wiped.
+refuses to test a second model. Every model gets a room of its own.
 """
 import argparse
 import json
@@ -35,7 +35,7 @@ BUSY = threading.Lock()
 
 
 def used():
-    """A mark on the disk: a model has run in here. Wiping the room takes the mark away too."""
+    """A mark on the disk: a model has run in here."""
     return FILES / "THIS-ROOM-WAS-USED"
 
 
@@ -137,7 +137,7 @@ class Door(BaseHTTPRequestHandler):
         if not BUSY.acquire(blocking=False): return self.answer(409, {"error": "a test is running"})
         try:
             if script == "run_all.py":
-                if used().exists(): return self.answer(409, {"error": "this room was used already, wipe it first"})
+                if used().exists(): return self.answer(409, {"error": "a model was in this room already"})
                 used().touch()
             self.stream(script, [a if a in OPTIONS else str(FILES / a) for a in args])
         finally: BUSY.release()

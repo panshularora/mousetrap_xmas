@@ -8,6 +8,8 @@ import uuid
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
+from room import awake
+
 
 class Live:
     def __init__(self):
@@ -23,7 +25,8 @@ class Live:
         self.id, self.name, self.events, self.error = uuid.uuid4().hex[:12], name, [], None
 
         def work(events):
-            try: job(events.append)
+            try:
+                with awake(): job(events.append)
             except Exception as e:
                 print(f"{name} failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
                 self.error = in_words(e)

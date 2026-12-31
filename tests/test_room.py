@@ -1,5 +1,5 @@
 """The test room as a Sprite: the real door (cleanroom/server.py) and the real client (main/room.py),
-with two small stand-in scripts and a stand-in for Fly's wipe command."""
+with two small stand-in scripts and a stand-in for Fly."""
 import http.client
 import json
 import threading
@@ -17,28 +17,47 @@ print(json.dumps({"size": len(open(sys.argv[1], "rb").read()), "args": len(sys.a
 """
 
 
+class Fly:
+    """Keeps copies of the test room. Every copy starts with an empty folder. `said` lists what it was asked."""
+
+    def __init__(self, files): self.files, self.copies, self.said, self.no, self.lingers = files, [], [], [], 0
+
+    def ask(self, sprite, order, **details):
+        self.said.append((order, sprite))
+        if self.no: raise RuntimeError(self.no.pop())
+        if order == "destroy":
+            if self.lingers: self.lingers -= 1                       # said yes, and still busy with it
+            else: self.copies.remove(sprite)
+            return
+        assert order == "fork" and sprite == "mousetrap-room" and details["id"] == "clean"
+        assert not self.copies, "two test rooms at the same time"
+        self.copies.append(details["new_sprite_name"])
+        for old in self.files.iterdir(): old.unlink()
+
+    def env(self, order, *_, **__):
+        assert order == "discover"
+        there = [{"name": n} for n in ("mousetrap-room", *self.copies)]
+        return json.dumps({"service_grants": [{"destinations": there}, {"destinations": there[:1]}]})
+
+
 @pytest.fixture
 def place(tmp_path, monkeypatch):
-    """A room with its door open. `asked` lists what went to Fly's command."""
-    files, scripts, asked = tmp_path / "in the room", tmp_path / "scripts", []
+    """A room to copy, with the door of the copy open on this computer."""
+    files, scripts = tmp_path / "in the room", tmp_path / "scripts"
     files.mkdir(); scripts.mkdir()
     (scripts / "run_all.py").write_text(RUN_ALL)
     (scripts / "repair.py").write_text("import sys; print('no such tensor', file=sys.stderr); sys.exit(3)")
     monkeypatch.setattr(server, "FILES", files)
     monkeypatch.setattr(server, "HERE", scripts)
     monkeypatch.setattr(server, "way_out", lambda: [])
-
-    def fly(*order, **_):
-        asked.append(order)
-        if order[:2] == ("sprite", "restore"): server.used().unlink(missing_ok=True)
-
-    monkeypatch.setattr(rooms, "sprite_env", fly)
     door = ThreadingHTTPServer(("127.0.0.1", 0), server.Door)
     door.handle_error = lambda *_: None                    # a refused sender hangs up, and that is fine
     threading.Thread(target=door.serve_forever, daemon=True).start()
-    place = rooms.SpriteRoom("mousetrap-room")
-    assert place.address == "tests--mousetrap-room.sprite.internal"
-    place.address, place.files, place.asked = f"127.0.0.1:{door.server_port}", files, asked
+    fly, place = Fly(files), rooms.SpriteRoom("mousetrap-room")
+    monkeypatch.setattr(rooms, "ask_fly", fly.ask)
+    monkeypatch.setattr(rooms, "sprite_env", fly.env)
+    monkeypatch.setattr(rooms, "DOOR", f"127.0.0.1:{door.server_port}")
+    place.fly, place.files, place.address = fly, files, rooms.DOOR
     yield place
     door.shutdown()
 
@@ -54,32 +73,87 @@ def test_a_model_goes_in_and_its_report_comes_out(place, tmp_path, monkeypatch):
     model, original, heard = tmp_path / "model.gguf", tmp_path / "original.jinja", []
     model.write_bytes(bytes(range(256)) * 10)
     original.write_text("hello")
-    assert place.wipe() is not None
+    assert place.new() is not None
     report = json.loads(place.run("run_all.py", model, "--original", original, heard=heard.append))
     assert report == {"size": 2560, "args": 3} and (place.files / "model.gguf").read_bytes() == model.read_bytes()
     assert heard == [{"step": "file", "state": "start", "data": {}}]
-    assert place.asked == [("sprite", "restore", "mousetrap-room", "clean"), ("keep-awake", "--for", "15m")]
 
 
-def test_one_model_per_clean_room(place, tmp_path):
+def test_every_model_gets_a_room_of_its_own(place, tmp_path):
     model = tmp_path / "model.gguf"
     model.write_bytes(b"x")
+    place.new()
+    [first] = place.fly.copies
     place.run("run_all.py", model)
-    with pytest.raises(RuntimeError, match="used already"): place.run("run_all.py", model)
-    place.wipe()
+    with pytest.raises(RuntimeError, match="already"): place.run("run_all.py", model)
+    place.new()
+    [second] = place.fly.copies
+    assert first != second and first.startswith("mousetrap-room-") and not list(place.files.iterdir())
     place.run("run_all.py", model)
+    assert place.close() is not None and not place.fly.copies
+    assert place.fly.said == [("fork", "mousetrap-room"), ("destroy", first), ("fork", "mousetrap-room"), ("destroy", second)]
+
+
+def test_the_room_we_copy_is_never_used_or_destroyed(place):
+    """Whatever runs in a Sprite can replace that Sprite's saved states, so no model may ever get into this one."""
+    place.new(); place.new(); place.close()
+    assert ("destroy", "mousetrap-room") not in place.fly.said and rooms.SpriteRoom("mousetrap-room").address is None
+
+
+def test_a_copy_left_behind_is_destroyed_first(place):
+    place.fly.copies.append("mousetrap-room-0ld")
+    place.new()
+    assert place.fly.said[0] == ("destroy", "mousetrap-room-0ld") and "mousetrap-room-0ld" not in place.fly.copies
+
+
+def test_a_room_is_only_closed_when_it_is_really_gone(place, monkeypatch):
+    place.new()
+    place.fly.lingers = 2                                    # Fly says yes at once, and needs a moment to do it
+    place.close()
+    assert not place.fly.copies and [o for o, _ in place.fly.said].count("destroy") == 3
+    place.new()
+    place.fly.lingers = 10**6
+    monkeypatch.setattr(rooms, "READY_SECONDS", .5)
+    with pytest.raises(RuntimeError, match="could not destroy"): place.close()
+
+
+def test_it_waits_until_fly_has_a_place_for_the_next_room(place, monkeypatch):
+    monkeypatch.setattr(rooms.time, "sleep", lambda _: None)
+    place.fly.no = ["Your trial is limited to 3 sprites."] * 2
+    place.new()
+    assert len(place.fly.copies) == 1 and [o for o, _ in place.fly.said] == ["fork"] * 3
+    place.close()
+    place.fly.no = ["Placement unavailable."] * 10**5
+    monkeypatch.setattr(rooms, "READY_SECONDS", .1)
+    with pytest.raises(RuntimeError, match="could not make a test room: Placement unavailable"): place.new()
 
 
 def test_a_room_with_a_way_out_is_not_used(place, monkeypatch):
     monkeypatch.setattr(server, "way_out", lambda: ["https://example.com/"])
-    with pytest.raises(RuntimeError, match="not sealed"): place.wipe()
+    with pytest.raises(RuntimeError, match="not sealed"): place.new()
 
 
-def test_a_room_that_does_not_come_back_clean_is_not_used(place, monkeypatch):
-    monkeypatch.setattr(rooms, "sprite_env", lambda *_, **__: None)          # Fly says yes, but nothing happened
-    monkeypatch.setattr(rooms, "WIPE_SECONDS", .5)
-    server.used().touch()
-    with pytest.raises(RuntimeError, match="did not come back clean"): place.wipe()
+def test_a_room_that_is_not_clean_or_does_not_open_is_not_used(place, monkeypatch):
+    monkeypatch.setattr(rooms, "READY_SECONDS", .5)
+    for answer in ({"used": True}, {}):
+        monkeypatch.setattr(place, "knock", lambda answer=answer: answer)
+        with pytest.raises(RuntimeError, match="did not open"): place.new()
+
+
+def test_a_no_from_fly_is_never_missed(monkeypatch):
+    """Fly can answer "200 OK" with an error inside. It did, for a permission that did not exist."""
+    class Line:
+        status, said = 200, b'{"type":"progress"}\n{"error":{"code":"not_found"},"type":"error"}\n'
+        def __init__(self, *_, **__): pass
+        def request(self, *_): pass
+        def getresponse(self): return self
+        def read(self, _): return self.said
+    monkeypatch.setattr(rooms.http.client, "HTTPConnection", Line)
+    with pytest.raises(RuntimeError, match="not_found"): rooms.ask_fly("mousetrap-room", "fork", id="clean")
+    Line.status, Line.said = 403, b'{"message":"Forbidden."}'
+    with pytest.raises(RuntimeError, match="Forbidden"): rooms.ask_fly("mousetrap-room", "fork", id="clean")
+    Line.status, Line.said = 200, b'{"sprite_name":"mousetrap-room-1","type":"fork"}'
+    rooms.ask_fly("mousetrap-room", "fork", id="clean")
 
 
 def test_the_fixed_copy_can_be_taken_out(place, tmp_path):
@@ -104,7 +178,7 @@ def test_the_door_does_nothing_else(place):
 
 def test_progress_from_the_room_is_checked():
     for line in (b"", b"plain text", b"[]", b'"file"', b'{"step": "rm", "state": "done"}', b'{"step": "file", "state": "boom"}',
-                 b'{"step": "decide", "state": "done"}', b'{"step": "wipe", "state": "done"}',        # only the agent says these
+                 b'{"step": "decide", "state": "done"}', b'{"step": "room", "state": "done"}',        # only the agent says these
                  b'{"step": ["file"], "state": "done"}', b'{"step": "file", "state": {}}', b"[" * 100_000, b"\xff\xfe", b"null"):
         assert rooms.read_event(line) is None, line
     event = rooms.read_event(json.dumps({"step": "file", "state": "done", "data": {"x": "a" * 9000}, "extra": 1}))
@@ -114,6 +188,6 @@ def test_progress_from_the_room_is_checked():
 
 def test_which_room_is_used(monkeypatch):
     monkeypatch.delenv("MOUSETRAP_ROOM", raising=False)
-    assert isinstance(rooms.pick(), rooms.ThisComputer) and rooms.pick().wipe() is None
+    assert isinstance(rooms.pick(), rooms.ThisComputer) and rooms.pick().new() is None and rooms.pick().close() is None
     monkeypatch.setenv("MOUSETRAP_ROOM", "mousetrap-room")
     assert rooms.pick().name == "mousetrap-room"

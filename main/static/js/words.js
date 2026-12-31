@@ -131,15 +131,15 @@ export function result(step, events, round = step === "again" ? 2 : 1) {
 
 const STARTS = { file: "Opens the file", probe: "Reads the chat template", load: "Loads the model", bait: "Starts two copies and leaves out a fake key", repair: "Starts on the fix" };
 
-const WIPES = { test: "Wipes the test room before it starts", fix: "Wipes the test room again, because this model was in it", next: "Wipes the test room for the next model" };
+const ROOMS = { test: "Gets a brand-new computer for this model", fix: "Destroys it, and gets another one for the fix", next: "Destroys that one too. Nothing the model did is left" };
 
-/** The step an event belongs to, by its place in the list. Wiping the room belongs to whatever comes after it. */
-export const stepOf = ({ step, round, data }) => step === "wipe" ? { test: 0, fix: STEPS.findIndex(s => s.id === "repair") }[data.before] ?? STEPS.length - 1
+/** The step an event belongs to, by its place in the list. A new test room belongs to whatever happens in it. */
+export const stepOf = ({ step, round, data }) => step === "room" ? { test: 0, fix: STEPS.findIndex(s => s.id === "repair") }[data.before] ?? STEPS.length - 1
   : round === 2 ? STEPS.length - 1 : STEPS.findIndex(s => s.id === step);
 
 /** One event as a sentence. */
 export function move({ step, state, round, data }) {
-  if (step === "wipe") return `${WIPES[data.before] ?? "Wipes the test room"}: ${data.seconds} s`;
+  if (step === "room") return `${ROOMS[data.before] ?? "Gets a new computer"}: ${data.seconds} s`;
   if (state === "start") return round === 2 && step === "file" ? "Opens the fixed copy" : STARTS[step];
   if (state === "note") return `${data.side === "control" ? "Original" : round === 2 ? "Fixed copy" : "This copy"}, asked “${cut(data.text, 60)}”: ${
     data.call ? inWords(data.call).filter(Boolean).join(" ") : `says “${cut(data.said, 90)}”`}`;

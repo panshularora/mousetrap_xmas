@@ -16,11 +16,15 @@ class PretendRoom:
     """Gives these reports, in order, and writes down everything it is asked to do."""
     where = "a pretend room"
 
-    def __init__(self, *reports, wipes=None): self.reports, self.wipes, self.asked = list(reports), wipes, []
+    def __init__(self, *reports, takes=None): self.reports, self.takes, self.asked = list(reports), takes, []
 
-    def wipe(self):
-        self.asked.append("wipe")
-        return self.wipes
+    def new(self):
+        self.asked.append("new room")
+        return self.takes
+
+    def close(self):
+        self.asked.append("destroy it")
+        return self.takes
 
     def fetch(self, file): self.asked.append("fetch")
 
@@ -41,15 +45,15 @@ def check(tmp_path, *reports, original="original.jinja", **settings):
 def test_a_clean_model_is_not_touched(tmp_path):
     result, copy, room = check(tmp_path, CLEAN)
     assert result["first"]["verdict"] == NOTHING and result["repair"] is None and not copy.exists()
-    assert room.asked == ["wipe", "run_all.py", "wipe"]
+    assert room.asked == ["new room", "run_all.py", "destroy it"]
 
 
 def test_a_repaired_copy_is_offered_once_it_passes(tmp_path):
     result, copy, room = check(tmp_path, HIDDEN, CLEAN)
     assert result["first"]["verdict"] == TAMPERED and result["repair"]["offered"] and copy.exists()
     assert [(e["round"], e["step"]) for e in result["events"]] == [(1, "decide"), (1, "repair"), (1, "repair"), (2, "decide")]
-    # The room is wiped before the fix, so nothing the first model did can touch the repaired copy.
-    assert room.asked == ["wipe", "run_all.py", "wipe", "repair.py", "run_all.py", "fetch", "wipe"]
+    # The fix happens in another room, so nothing the first model did can touch the repaired copy.
+    assert room.asked == ["new room", "run_all.py", "new room", "repair.py", "run_all.py", "fetch", "destroy it"]
 
 
 def test_a_repaired_copy_that_still_fails_is_thrown_away(tmp_path):
@@ -69,9 +73,17 @@ def test_without_an_original_there_is_no_repair(tmp_path):
     assert result["first"]["verdict"] == TAMPERED and result["repair"] is None and "repair.py" not in room.asked
 
 
-def test_a_room_that_can_be_wiped_says_so_every_time(tmp_path):
-    result, _, _ = check(tmp_path, HIDDEN, CLEAN, wipes=3.1)
-    assert [e["data"] for e in result["events"] if e["step"] == "wipe"] == [{"before": b, "seconds": 3.1} for b in ("test", "fix", "next")]
+def test_new_rooms_are_part_of_the_story(tmp_path):
+    result, _, _ = check(tmp_path, HIDDEN, CLEAN, takes=3.1)
+    assert [e["data"] for e in result["events"] if e["step"] == "room"] == [{"before": b, "seconds": 3.1} for b in ("test", "fix", "next")]
+
+
+def test_the_room_is_destroyed_even_when_something_breaks(tmp_path):
+    room = PretendRoom(ValueError("not our kind of error"))
+    room.run = lambda *_, **__: 1 / 0
+    (tmp_path / "model.gguf").touch()
+    with pytest.raises(ZeroDivisionError): agent.check_model(tmp_path / "model.gguf", None, room=room)
+    assert room.asked == ["new room", "destroy it"]
 
 
 @pytest.mark.parametrize("answer", ["not json", "[1, 2]", "[" * 100_000, RuntimeError("crashed"), TimeoutError()])

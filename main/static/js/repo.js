@@ -20,8 +20,12 @@ const STEPS = [
   { id: "ask", name: "Ask first", can: "Only a yes posts it",
     does: "Shows the issue to its owner on a private page, and waits.", doing: "Waiting for an answer…" },
 ];
-const INNER = { fetch: "getting the file", wipe: "wiping the test room", file: "opening the file", probe: "looking for hidden tricks", load: "loading it",
+const INNER = { fetch: "getting the file", file: "opening the file", probe: "looking for hidden tricks", load: "loading it",
   bait: "leaving out a fake key", decide: "deciding", repair: "fixing it", end: "" };
+
+const ROOMS = { test: "getting a new computer for it", fix: "getting another new computer for the fix", next: "destroying that computer" };
+/** What is happening to one model right now. */
+const inner = ({ at, before, round }) => at === "room" ? ROOMS[before] ?? "getting a new computer" : `${INNER[at] ?? at}${round === 2 ? " (the fixed copy)" : ""}`;
 
 const list = value => Array.isArray(value) ? value : [];
 const done = (events, step) => events.find(e => e.step === step && e.state === "done")?.data;
@@ -67,7 +71,7 @@ function result(step, events) {
 export function sentence({ step, state, data }) {
   if (step === "test" && state === "note") return data.at === "end" ? `${short(data.result.repo)}: ${data.result.verdict}${data.result.again === false ? ". Same file as last time, so no new test" : ""}`
     : data.at === "decide" ? `Result ${data.round === 2 ? "for the fixed copy" : "for this model"}: ${data.verdict}`
-      : `Model ${data.model + 1}: ${INNER[data.at] ?? data.at}${data.at === "wipe" && data.seconds ? `, ${data.seconds} s` : data.round === 2 && data.at !== "wipe" ? ", this time the fixed copy" : ""}`;
+      : `Model ${data.model + 1}: ${inner(data)}${data.seconds ? `, ${data.seconds} s` : ""}`;
   if (state !== "done") return STEPS.find(s => s.id === step)?.doing ?? "";
   if (step === "test") return list(data.tested).length ? "That was every model." : "No model to test.";
   return tell(step, [{ step, state, data }]).sees ?? "";
@@ -108,7 +112,7 @@ async function test({ root, show, feed, say }) {
     if (!row) continue;
     if (data.at !== "end") {
       row.root.classList.add("busy");
-      row.now.textContent = `${INNER[data.at] ?? data.at}${data.round === 2 && data.at !== "wipe" ? " (the fixed copy)" : ""}`;
+      row.now.textContent = inner(data);
       say(`${short(models[data.model].repo)}: ${row.now.textContent}…`);
       await show.sleep(220);
       continue;

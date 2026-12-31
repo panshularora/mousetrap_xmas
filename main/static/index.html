@@ -182,11 +182,11 @@
 
 <section id="rooms" class="page block">
   <h2>One computer to keep, one to throw away</h2>
-  <p class="intro">You don't open a strange file on the computer that holds your keys. So every model gets its own test room, and the room is wiped afterwards. <span class="today" data-where="laptop">On Fly.io these are two Sprites. The page you see now runs on a laptop, where the test room is only a separate program.</span></p>
+  <p class="intro">You don't open a strange file on the computer that holds your keys. So every model gets a brand-new one with no internet, and it's destroyed after the test. <span data-where="sprite" hidden>Both are Sprites on Fly.io, and this page runs on the first one right now.</span><span class="today" data-where="laptop">On Fly.io these are two Sprites. The page you see now runs on a laptop, where the test room is only a separate program.</span></p>
   <div class="rooms">
-    <div class="room room-test"><h3>The test room</h3><p>One model and one fake key. Then it's wiped.</p><p class="room-state" aria-hidden="true"></p><i class="sweep" aria-hidden="true"></i></div>
+    <div class="room room-test"><h3>The test room</h3><p>A new one for every model. No internet, and only a fake key.</p><p class="room-state" aria-hidden="true"></p></div>
     <i class="wire wire-test" aria-hidden="true"></i>
-    <div class="room room-agent"><h3>The agent</h3><p>Always on. Remembers every result. Never opens a model itself.</p><ul class="room-log" aria-hidden="true"></ul></div>
+    <div class="room room-agent"><h3>The agent</h3><p>This one stays. It remembers every result and never opens a model itself.</p><ul class="room-log" aria-hidden="true"></ul></div>
     <i class="wire wire-hub" aria-hidden="true"></i>
     <div class="room room-hub"><h3>Connector to GitHub</h3><p>Holds the real key. Neither room ever sees it.</p><p class="real-key" aria-hidden="true">real key</p></div>
     <span class="parcel" hidden aria-hidden="true"></span>
@@ -198,12 +198,12 @@
   <h2>Built for Fly.io Hack-mas 2026</h2>
   <p class="intro">The rules ask for a personal agent that runs on a Sprite, a small cloud computer you can keep or throw away. It must also use a connector, so its real key stays off that computer. Testing a model you don't trust needs all three.</p>
   <table class="brief">
-    <thead><tr><th scope="col">The rules ask for</th><th scope="col">In Mousetrap</th><th scope="col" data-where="laptop">Today</th></tr></thead>
+    <thead><tr><th scope="col">The rules ask for</th><th scope="col">In Mousetrap</th></tr></thead>
     <tbody>
-      <tr><th scope="row">A personal agent</th><td>Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again, all on its own.</td><td data-where="laptop" class="works">Works</td></tr>
-      <tr><th scope="row">A Sprite you keep</th><td>The agent lives here. It remembers every result and wakes up each night to check your repo.</td><td data-where="laptop">Built and tested. Not on Fly yet</td></tr>
-      <tr><th scope="row">A Sprite you throw away</th><td>The test room. It has no internet, and after every model it goes back to a clean start.</td><td data-where="laptop">Built and tested. Not on Fly yet</td></tr>
-      <tr><th scope="row">A connector</th><td>Reads your repo on GitHub, and posts the issue you said yes to. The only key a model can reach is our fake one.</td><td data-where="laptop">Built, and tested with a stand-in for GitHub</td></tr>
+      <tr><th scope="row">A personal agent</th><td>Give it a model, or name a repo once. It tests, decides, fixes the file and tests it again, all on its own.</td></tr>
+      <tr><th scope="row">A Sprite you keep</th><td>The agent lives here. It remembers every result and wakes up each night to check your repo.</td></tr>
+      <tr><th scope="row">A Sprite you throw away</th><td>The test room. Every model gets a new one with no internet, made in seconds and destroyed after the test.</td></tr>
+      <tr><th scope="row">A connector</th><td>Reads your repo on GitHub, and posts the issue you said yes to. The only key a model can reach is our fake one.</td></tr>
     </tbody>
   </table>
 </section>

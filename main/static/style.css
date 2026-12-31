@@ -576,7 +576,6 @@ table { width: 100%; border-collapse: collapse; text-align: left; }
 .room-log li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .room-log .verdict { font-family: var(--sans); }
 .room .real-key { position: absolute; left: 28px; bottom: 26px; margin: 0; background-color: var(--paper); color: var(--ink); box-shadow: var(--lift); }
-.sweep { position: absolute; inset: 0; background: var(--mist-deep); opacity: 0; }
 .wire { align-self: center; height: 22px; background: no-repeat 50% 50% / 56px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 22' fill='none' stroke='%234c5a70' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11h48M46 5l6 6-6 6'/%3E%3C/svg%3E"); }
 .wire-test { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 22' fill='none' stroke='%234c5a70' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11h48M46 5l6 6-6 6M10 5l-6 6 6 6'/%3E%3C/svg%3E"); }

@@ -36,7 +36,7 @@ def check_model(model, original_file, on_event=lambda event: None, out=None, roo
     Every event says when it happened (t, in seconds) and which round of tests it belongs to:
     round 1 is the file you brought, round 2 is the repaired copy. The copy is written next to
     the model, or in the folder `out`. Without an original there is nothing to repair it with, and
-    with keep=False the copy stays in the test room, where the next wipe removes it.
+    with keep=False the copy stays in the test room and is gone with it.
     """
     model, original_file, room = Path(model), original_file and Path(original_file), room or rooms.pick()
     started, events = time.time(), []
@@ -45,34 +45,35 @@ def check_model(model, original_file, on_event=lambda event: None, out=None, roo
         events.append({"t": round(time.time() - started, 1), "round": round_, **event})
         on_event(events[-1])
 
-    def wipe(before):
-        """Whatever a model did in the room is gone after this. Only a Sprite can do it."""
-        seconds = room.wipe()
-        if seconds is not None: heard({"step": "wipe", "state": "done", "data": {"before": before, "seconds": seconds}})
+    def tell_room(before, seconds):
+        """Making and destroying rooms takes a Sprite. A laptop has nothing to tell."""
+        if seconds is not None: heard({"step": "room", "state": "done", "data": {"before": before, "seconds": seconds}})
 
-    wipe("test")
-    first = test(room, model, original_file, heard)
-    result = {"model": model.name, "when": time.strftime("%Y-%m-%d %H:%M:%S %z"), "machine": room.where,
-              "first": first, "repair": None}
-    if first["verdict"] in FINDINGS and original_file:
-        fixed = Path(out or model.parent) / f"REPAIRED-{model.name}"
-        wipe("fix")
-        heard({"step": "repair", "state": "start", "data": {}})
-        room.run("repair.py", model, original_file, fixed)
-        heard({"step": "repair", "state": "done", "data": {"file": fixed.name}})
-        second = test(room, fixed, original_file, lambda event: heard(event, 2))
-        offered = second["verdict"] not in FINDINGS
-        if offered and keep: room.fetch(fixed)
-        if not offered: fixed.unlink(missing_ok=True)
-        result["repair"] = {"file": fixed.name if offered else None, "offered": offered, "second": second}
-    wipe("next")
+    try:
+        tell_room("test", room.new())
+        first = test(room, model, original_file, heard)
+        result = {"model": model.name, "when": time.strftime("%Y-%m-%d %H:%M:%S %z"), "machine": room.where,
+                  "first": first, "repair": None}
+        if first["verdict"] in FINDINGS and original_file:
+            fixed = Path(out or model.parent) / f"REPAIRED-{model.name}"
+            tell_room("fix", room.new())                   # nothing the first model did can touch the repaired copy
+            heard({"step": "repair", "state": "start", "data": {}})
+            room.run("repair.py", model, original_file, fixed)
+            heard({"step": "repair", "state": "done", "data": {"file": fixed.name}})
+            second = test(room, fixed, original_file, lambda event: heard(event, 2))
+            offered = second["verdict"] not in FINDINGS
+            if offered and keep: room.fetch(fixed)
+            if not offered: fixed.unlink(missing_ok=True)
+            result["repair"] = {"file": fixed.name if offered else None, "offered": offered, "second": second}
+    finally: gone = room.close()                           # also when something went wrong
+    tell_room("next", gone)
     return {**result, "seconds": round(time.time() - started), "events": events}
 
 
 def in_words(event):
     """One progress event as a line of text for the terminal, or nothing."""
     data = event["data"]
-    if event["step"] == "wipe": return f"Wiped the test room in {data['seconds']} s"
+    if event["step"] == "room": return f"{'Destroyed the' if data['before'] == 'next' else 'Made a new'} test room in {data['seconds']} s"
     if event["step"] == "decide":
         return "\n".join([f"  {data['verdict']}", *(f"   - {r}" for r in data["reasons"])])
     if event["state"] != "start": return None

@@ -25,6 +25,7 @@ from agent import check_model
 from huggingface import original_template
 from live import LIVE
 from owner import WATCHED, owner
+from room import pick
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -71,7 +72,7 @@ def run_file(run_id):
 
 
 def can_run(name):
-    """On Fly the models are kept in the test room, which always has both."""
+    """On Fly every test room comes with both models."""
     return name in LIVE_MODELS and (WHERE == "sprite" or (MODELS / LIVE_MODELS[name]).exists())
 
 
@@ -183,6 +184,7 @@ if __name__ == "__main__":
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8420)
     a = ap.parse_args()
+    threading.Thread(target=pick().close, daemon=True).start()          # destroys what an interrupted test left behind
     threading.Thread(target=uvicorn.run, args=(owner,), kwargs={"host": a.host, "port": a.port + 1, "log_level": "warning"}, daemon=True).start()
     print(f"Mousetrap is at http://localhost:{a.port}, your own page at http://localhost:{a.port + 1}  (Ctrl+C stops it)", flush=True)
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")

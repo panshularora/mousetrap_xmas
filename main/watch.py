@@ -238,8 +238,8 @@ def check_repo(repo, on_event=lambda event: None, room=None):
         heard("test", "note", model=i, at="fetch")
 
         def inner(event, i=i):
-            if event["state"] == "start" or event["step"] in ("wipe", "decide"):
-                heard("test", "note", model=i, at=event["step"], round=event["round"], verdict=event["data"].get("verdict"), seconds=event["data"].get("seconds"))
+            if event["state"] == "start" or event["step"] in ("room", "decide"):
+                heard("test", "note", model=i, at=event["step"], round=event["round"], **{k: event["data"].get(k) for k in ("verdict", "before", "seconds")})
 
         tested.append(test_model(link, inner, room))
         heard("test", "note", model=i, at="end", result=tested[-1])
