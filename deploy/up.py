@@ -142,7 +142,8 @@ def main():
     say("A first try: the agent makes a new test room and destroys it again")
     print(inside(a.org, MAIN, "sh", "-c", f"cd {FOLDER}/main && MOUSETRAP_ROOM={ROOM} ../.venv/bin/python -c 'import room; r = room.pick(); print(\"made\", r.new(), \"and destroyed\", r.close())'"))
 
-    say("Done")
+    say("Done. If GitHub isn't connected yet, that is the last step:")
+    print(f"python deploy/connect.py --org {a.org} --repo {a.repo}\n")
     print(fly("url", "-o", a.org, MAIN))
 
 

@@ -101,3 +101,87 @@ def test_a_no_hidden_in_an_ok_answer_stops_the_script(deploy, monkeypatch):
     said, stopped = deploy(answers={"policy/network -X POST": hidden})
     assert "Fly said no to POST" in stopped and "not_found" in stopped
     assert not [s for s in said if "/way-out" in s or "/checkpoint -X POST" in s]
+
+
+# ---------------------------------------------------------------- connecting GitHub
+
+@pytest.fixture
+def connect(monkeypatch):
+    """Runs deploy/connect.py against a stand-in for Fly, and gives back what it asked for, in order."""
+    monkeypatch.syspath_prepend(str(ROOT / "deploy"))
+    import connect
+    said = []
+    monkeypatch.setattr(connect.time, "sleep", lambda _: said.append("wait"))
+    monkeypatch.setattr(connect.webbrowser, "open", lambda link: said.append(f"open {link}"))
+
+    def go(*more, rule=None, there=False, yes_after=2, opens=("/repos/me/app",), room=()):
+        said.clear()
+
+        def api(org, method, path, body=None, **_):
+            said.append(f"{method} {path} {json.dumps(body) if body else ''}".strip())
+            if "authorize" in path: return json.dumps({"authorize_url": f"https://github.com/ask?{path.split('?')[1]}"})
+            known = there or said.count("wait") >= yes_after
+            return json.dumps({"connections": [{"id": "c1", "provider": "github", "access_policy": rule}] if known else []})
+
+        def inside(org, name, *command):
+            said.append(f"inside {name}")
+            return json.dumps({"connector": True, "open": list(opens)} if name == "mousetrap-main" else {"connections": list(room)})
+
+        monkeypatch.setattr(connect.up, "api", api)
+        monkeypatch.setattr(connect.up, "inside", inside)
+        monkeypatch.setattr(sys, "argv", ["connect.py", "--org", "me", "--repo", "me/app", *more])
+        try: connect.main()
+        except SystemExit as e: return list(said), str(e)
+        return list(said), None
+
+    go.module = connect
+    return go
+
+
+def test_you_say_yes_on_github_and_then_fly_closes_the_rest(connect, capsys):
+    said, stopped = connect()
+    assert stopped is None and "can open me/app" in capsys.readouterr().out
+    assert place(said, "open https://github.com/ask?scopes=public_repo") < place(said, "wait") < place(said, "PUT", '"name_prefix": "mousetrap-main"') < place(said, "inside mousetrap-main")
+    assert not [s for s in said if "allow_all" in s] and "scopes=repo" in " ".join(connect("--private")[0])
+
+
+def test_no_answer_on_github_changes_nothing(connect):
+    said, stopped = connect(yes_after=10**6)
+    assert "nothing is connected" in stopped and not [s for s in said if s.startswith("PUT")]
+
+
+@pytest.mark.parametrize("rule, touched", [(None, True), ({}, True), ({"name_prefix": "mousetrap-main"}, True), ({"allow_all": True}, False), ({"name_prefix": "my-other-agent"}, False)])
+def test_a_connector_something_else_uses_is_left_alone(connect, rule, touched):
+    said, stopped = connect(there=True, rule=rule)
+    assert bool([s for s in said if s.startswith("PUT")]) is touched is (stopped is None) and not [s for s in said if s.startswith("open")]
+
+
+def test_a_rule_that_does_not_hold_is_never_called_done(connect):
+    assert "doesn't hold" in connect(there=True, opens=["/repos/me/app", "/user/repos"])[1]
+    assert "doesn't hold" in connect(there=True, room=[{"provider": "github"}])[1]
+
+
+def test_fly_opens_exactly_what_the_agent_asks_github_for(connect, monkeypatch):
+    import github
+    import watch
+    answers = {"/repos/me/app": {"default_branch": "main", "private": False}, "/repos/me/app/commits/main": {"sha": "c1"},
+               "/repos/me/app/git/trees/c1": {"tree": [{"type": "blob", "path": "Dockerfile", "size": 1, "sha": "b1"}]}, "/repos/me/app/git/blobs/b1": {"content": ""}}
+    asked = []
+
+    def send(base, path, body=None, method=None):
+        asked.append(path.split("?")[0])
+        return [] if "security-advisories" in path else answers.get(asked[-1], {"number": 1, "state": "open", "html_url": "x"})
+
+    monkeypatch.setattr(github, "connector", lambda: "http://gateway")
+    monkeypatch.setattr(github, "send", send)
+    assert list(github.setup_files("me/app")["files"]) == ["Dockerfile"]
+    for repo, _ in watch.ENGINES.values(): github.security_notices(repo)
+    github.post_issue("me/app", "title", "body")
+    github.post_issue("me/app", "title", "body", number=1)
+
+    doors = connect.module.doors(["me/app"])
+    def opened(path): return [d for d in doors if (path.startswith(d[:-1]) if d.endswith("*") else path == d)]
+    assert not [path for path in asked if not opened(path)]
+    assert {d for path in asked for d in opened(path)} == set(doors)                 # and no door that is never used
+    for path in ("/user", "/user/repos", "/repos/me/app-two", "/repos/me/other", "/repos/me/app/contents/x", "/repos/me/app/hooks", "/repos/me/app/collaborators/x", "/repos/me/app/keys"):
+        assert not opened(path), path

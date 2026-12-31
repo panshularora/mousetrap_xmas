@@ -122,7 +122,7 @@ def world(tmp_path, monkeypatch):
     """A repo, a model on Hugging Face and a GitHub that writes down what is posted."""
     posted, tests = [], []
     monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
-    monkeypatch.setattr(github, "setup_files", lambda repo: {"commit": "a" * 40, "public": True, "files": {"docker-compose.yml": COMPOSE}})
+    monkeypatch.setattr(github, "setup_files", lambda repo: {"commit": "a" * 40, "public": True, "files": {"docker-compose.yml": COMPOSE}, "connector": True})
     monkeypatch.setattr(github, "security_notices", lambda repo: NOTICES if "sglang" in repo else [])
     monkeypatch.setattr(github, "connector", lambda: "http://gateway")
     monkeypatch.setattr(watch, "find_model", lambda repo, want: {k: MODEL[k] for k in ("commit", "file", "sha256", "original")} | {"repo": repo, "size": 5, "downloads": 1})
@@ -206,6 +206,7 @@ def gateway(monkeypatch):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             calls.append((self.command, self.path, dict(self.headers), json.loads(body) if body else None))
             status, data = (404, {"message": "Not Found"}) if self.path.endswith("/issues/9") else (200, {"number": 7, "state": "open", "html_url": "https://github.com/me/app/issues/7"})
+            if self.path.startswith("/github/repos/other/"): status, data = 403, {"error": "forbidden", "message": "endpoint not allowed"}
             if self.path == "/list": data = {"connections": [{"provider": "box", "gateway_base_url": "http://box"}, {"provider": "github", "gateway_base_url": f"http://127.0.0.1:{self.server.server_port}/github"}]}
             text = json.dumps(data).encode()
             self.send_response(status); self.send_header("Content-Length", str(len(text))); self.end_headers(); self.wfile.write(text)
@@ -236,6 +237,18 @@ def test_a_repo_that_cannot_be_found_is_explained(gateway, monkeypatch):
     monkeypatch.setattr(github, "connector", lambda: None)
     monkeypatch.setattr(github, "PUBLIC", github.GATEWAY.removesuffix("/list"))
     with pytest.raises(github.Refused, match="can't find me/app.*is public"): github.setup_files("me/app")
+
+
+def test_a_repo_the_connector_may_not_open_can_be_read_but_not_written(gateway, monkeypatch):
+    """Fly lets the connector open the owner's repo only. What is public can still be read, without a key."""
+    monkeypatch.setattr(github, "PUBLIC", github.GATEWAY.replace("/list", "/public"))
+    assert github.opens("/repos/me/app") and not github.opens("/repos/other/app")
+    gateway.clear()
+    assert github.call("/repos/other/app")["number"] == 7
+    assert [path for _, path, _, _ in gateway if path != "/list"] == ["/github/repos/other/app", "/public/repos/other/app"]
+    gateway.clear()
+    with pytest.raises(github.Refused, match="403 .endpoint not allowed. to POST"): github.post_issue("other/app", "title", "body")
+    assert [(method, path) for method, path, _, _ in gateway if path != "/list"] == [("POST", "/github/repos/other/app/issues")]
 
 
 def test_without_a_connector_nothing_can_be_posted(monkeypatch):

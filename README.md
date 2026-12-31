@@ -110,8 +110,16 @@ onto a Sprite.
 It makes two Sprites, `mousetrap-main` and `mousetrap-room`, and puts a monthly limit of $2 on each. The room gets its
 tools, then loses its internet. The script checks from the inside that nothing outside can be reached, and only then
 saves that state, which every test room is a copy of. Only the agent may make a copy, use it and destroy it, and it
-needs no key for that: Fly knows which Sprite is asking. The one thing the script can't do for you is the connector:
-in the Fly dashboard, open Connectors, add GitHub, and allow it for names that start with `mousetrap-main`.
+needs no key for that: Fly knows which Sprite is asking.
+
+Then connect GitHub:
+
+    python deploy/connect.py --org your-org --repo you/your-repo
+
+GitHub's own page opens, and you say yes there. The key goes to Fly, and no Sprite ever holds it. The script asks for
+your public repos only. GitHub has no smaller permission than that, so Fly closes the rest: only `mousetrap-main` may
+use the connector, and only for the repo you named and the public security notices of three engines. The script then
+checks from the inside that this holds, and that a test room sees no connector at all.
 
 ## Why an agent, and not a scanner
 

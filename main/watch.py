@@ -226,7 +226,7 @@ def check_repo(repo, on_event=lambda event: None, room=None):
 
     heard("read", "start", repo=repo)
     found = github.setup_files(repo)
-    heard("read", "done", commit=found["commit"], files=list(found["files"]), connector=github.connector() is not None)
+    heard("read", "done", commit=found["commit"], files=list(found["files"]), connector=found["connector"])
 
     heard("find", "start")
     models, engines = find_models(found["files"])[:MAX_MODELS], find_engines(found["files"])[:MAX_ENGINES]
