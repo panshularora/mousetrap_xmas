@@ -51,9 +51,9 @@ def test_it_finds_every_way_to_name_a_model():
     assert found == {
         ("unsloth/Qwen3-0.6B-GGUF", "Q4_K_M"): [("docker-compose.yml", 4)],
         ("bartowski/Llama-3.2-1B-Instruct-GGUF", None): [("start.sh", 2)],
-        ("ggml-org/Qwen3-0.6B-GGUF", "Qwen3-0.6B-Q8_0.gguf"): [("start.sh", 4), ("start.sh", 3)],
+        ("ggml-org/Qwen3-0.6B-GGUF", "Qwen3-0.6B-Q8_0.gguf"): [("start.sh", 3), ("start.sh", 4)],
         ("unsloth/gemma-3-270m-it-GGUF", "gemma-3-270m-it-Q8_0.gguf"): [("start.sh", 5)],
-        ("Qwen/Qwen3-0.6B", None): [("start.sh", 6), ("docker-compose.yml", 8)]}                       # not a GGUF file, so it comes last
+        ("Qwen/Qwen3-0.6B", None): [("docker-compose.yml", 8), ("start.sh", 6)]}                       # not a GGUF file, so it comes last
     assert [m["repo"] for m in watch.find_models(FILES)][-1] == "Qwen/Qwen3-0.6B"
     assert [(e["engine"], e["version"]) for e in watch.find_engines(FILES)] == [("SGLang", "0.5.15"), ("SGLang", "0.5.10rc0"), ("vLLM", "0.29.1"), ("llama.cpp", "7000")]
 
@@ -76,6 +76,12 @@ def test_code_names_models_in_many_ways(text, want): assert [m["want"] for m in 
 
 @pytest.mark.parametrize("text", ["python scripts/convert_gguf.py", "./build/gguf", "models/b.gguf", "https://huggingface.co/datasets/a/b-gguf", "https://github.com/a/b-gguf", "# a/B-GGUF"])
 def test_a_path_is_not_a_model(text): assert watch.find_models({"x.sh": text}) == []
+
+
+def test_the_setup_file_is_named_first():
+    """People look where the download happens, not in a file that repeats its name."""
+    [model] = watch.find_models({"docker-compose.yml": "services:\n  command: --model a/B-GGUF", "src/runs.json": '{"line": "llama-server -hf a/B-GGUF"}'})
+    assert [(p["file"], p["line"]) for p in model["at"]] == [("docker-compose.yml", 2), ("src/runs.json", 1)]
 
 
 def test_a_name_with_and_without_its_file_is_one_model():

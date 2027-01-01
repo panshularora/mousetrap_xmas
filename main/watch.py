@@ -101,6 +101,8 @@ def find_models(files):
         if not want and exact and entry["rank"]:
             exact["at"] += [p for p in entry["at"] if p not in exact["at"]]
             del found[repo, want]
+    turn = {path: i for i, path in enumerate(files)}                    # setup files come first, and so do the places in them
+    for entry in found.values(): entry["at"].sort(key=lambda place: (turn[place["file"]], place["line"]))
     return sorted(found.values(), key=lambda entry: entry["rank"])
 
 

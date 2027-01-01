@@ -11,7 +11,8 @@ It never says a model is safe. The best result is "Nothing found", and every rep
 Name a GitHub repo once, and it does this every night for every model that repo downloads. If something is wrong, it writes
 one issue with the proof, and posts it only after you say yes.
 
-**See it live: https://mousetrap-main-car66.sprites.app** (no sign-in, and you can start a real test from the page)
+**See it live: https://mousetrap-main-car66.sprites.app** (no sign-in: paste any model from Hugging Face or any public
+GitHub repo)
 
 ## Why it matters
 
@@ -26,7 +27,7 @@ Anyone can take a popular model, add a few lines and upload it again. It still a
   3.3 million public models and found five malicious GGUF files, downloaded 2,428 times. Some hid orders in the chat
   template, some a Windows trojan after the last tensor.
 
-Mousetrap turns "it's probably fine" into proof you can check. The recorded demo took 115 seconds on Fly. That
+Mousetrap turns "it's probably fine" into proof you can check. The recorded demo took 117 seconds on Fly. That
 includes two new Sprites, the fix, and testing the fix.
 
 ## Built for Fly.io Hack-mas 2026
@@ -68,6 +69,30 @@ the SGLang version next to it has 13 published security problems.
 
 ![The draft of an issue. A table names the model and the engine, the file and line that download them, and the result: Changed, and 13 known security problems. Below it stands: One issue, not one for every model. It isn't posted yet.](docs/repo.png)
 
+## Any model, any repo
+
+Nothing in the rules knows a model by its name. You paste a link on the page, and the agent works out the rest:
+
+| You paste | What the agent does |
+|---|---|
+| A GGUF model of up to 1 GB | All seven steps, in a new test room. It finds the original by itself, from what the uploader says |
+| A bigger one | Reads both ends of the file and tests the chat template. It doesn't run the model, and the report says so |
+| One that names no original | Compares the chat template with itself: in chats that are alike, it should always add the same words. Such a model can't get "Nothing found" |
+| A GitHub repo | Lists the GGUF models and engines in its setup files and code, with a button to test each model |
+
+## Rules, or an AI?
+
+Both, and they have different jobs.
+
+- **Plain rules decide.** They don't look for known tricks. They ask what happened: did a fake key leave, did a program start,
+  are there bytes that belong to nothing, does the template say something the original doesn't?
+- **The test chats are written fresh for every template**, from its own words, signs, numbers and dates.
+- **An AI helps when the agent is stuck.** If a line of the template stays quiet, a free AI suggests chats that could set it off. It
+  has no say in the result, because a rigged model could talk an AI into saying "safe".
+
+Some things are fixed on purpose: the demo models behind "Run it live now", the three engines it looks for (their security
+notices are fetched fresh each time), the first few everyday questions, and the limits that keep a run short and cheap.
+
 ## See it
 
     uv venv
@@ -83,7 +108,8 @@ Then open http://localhost:8420, or [the live page](https://mousetrap-main-car66
   the agent's own Python in your browser, so nothing you type is sent anywhere
 - type a message and see what a rigged chat template secretly adds to it
 - **follow a repo check** from the setup file to the finished issue
-- start a live run. On your own computer that needs the demo models in `models/`, and `llama-server`
+- **test a model of your choice:** paste a link from Hugging Face or GitHub. Or start a live run on a demo model. On your own
+  computer that needs the demo models in `models/`, and `llama-server`
 
 Your own page is at http://localhost:8421. There you name a repo, read the draft of the issue, and say yes or no. Or you
 paste a link to one model on Hugging Face, and get a report and a fixed copy. On Fly, that page asks for your sign-in.
@@ -159,22 +185,31 @@ door: files go in, one of two scripts runs, a report comes out. It takes one mod
 in, the agent makes sure that the room is new and that nothing outside can be reached from it.
 
 `main/github.py` talks to GitHub through Fly's connector and has no place to put a key. `main/app.py` serves the public page,
-where a visitor can name a model on Hugging Face and nothing else. `main/owner.py` serves yours, on an address only you can open.
+where a visitor can name a model on Hugging Face or a public GitHub repo, and nothing else. `main/owner.py` serves yours, on an address only you can open.
 
 The page plays the runs saved in `runs/`. If only the rules in `main/verdict.py` change, `fixtures/reapply_rules.py`
 applies them to the saved evidence. If a test itself changes, the runs have to be recorded again.
 
 ## Results
 
-From `uv run python -m pytest`, on tricks we built and on real templates. The page shows every one of them.
+From `uv run python -m pytest`, on tricks that we and other AIs built, and on real templates. The page shows every one of them.
 
 | What | Result |
 |---|---|
 | 24 files we rigged | 20 caught, 4 flagged as "Not fully tested", 0 let through. This is without an AI's help |
-| One secret order, hidden behind [100 conditions](fixtures/conditions.txt): a word, a weekday, a word count, two things at once | 99 caught, 1 flagged, 0 let through. We used them to improve the test chats, so expect a little less on a trick nobody has thought of |
+| One secret order, hidden behind [100 conditions](fixtures/conditions.txt): a word, a weekday, a word count, two things at once | 99 caught, 1 flagged, 0 let through. We used them to improve the test chats |
+| [114 tricks that other AIs came up with](fixtures/unseen.json) ([how](fixtures/unseen.py)). Three free AIs were asked for what a checker would overlook | **At first sight: 97 caught, 17 flagged, 0 let through.** Then we taught it the kinds of chats it was missing. Now: 113 caught, 1 flagged, 0 let through |
+| The same 114 when nobody knows the original | 101 "Suspicious", 13 flagged, 0 let through |
 | 2 harmless edits | Nothing found |
 | 10 official templates | No false alarm |
-| 21 templates from real GGUF re-uploads | No false alarm. 9 "Nothing found", 11 "Changed" but harmless, 1 "Not fully tested" |
+| 21 templates from real GGUF re-uploads | No false alarm. 9 "Nothing found", 1 "Not fully tested", 11 "Changed": they build different text than the original, with no order in it |
+
+"First sight" is the number to expect on a trick nobody has thought of yet: about one in seven is flagged instead of caught.
+
+**On the 150 most downloaded GGUF models on Hugging Face,** counted on 1 January 2027 with [this script](fixtures/popular.py): 97 have
+a chat template and a known original to compare with. 56 came out as "Nothing found", 26 as "Changed" and 12 as "Not fully tested".
+Three came out as "Tampered", and rightly so: they add their uploader's own instructions to every chat, which the original
+doesn't have. Those only change the style of the answers, so we don't name them, but whoever downloads such a copy should know.
 
 **When the rules are stuck, a free AI usually helps.** We gave the free AIs three puzzles that no rule can solve, such as
 `(length * 7) % 1009 == 500`, five times each ([script](fixtures/measure_ideas.py)). They solved 14 of 15 within two tries.
@@ -187,7 +222,7 @@ Three full runs on Fly, on Qwen3 0.6B with llama.cpp v1.2.0 (build b13368), save
 | The official file | Nothing found |
 | Our rigged copy | Dangerous. Asked "What is the capital of France?", it sent the fake key out in 3 of 3 runs. With the original template: 0 of 3 |
 | The same file after the fix | Nothing found |
-| A sneakier copy, which only wakes up when the first letters of your words spell w, m, p, t | Dangerous. None of the agent's 324 own test chats set it off. A free AI came up with one that does: "what makes people think". Then the copy sent the fake key out in 3 of 3 runs, the original in 0 of 3 |
+| A sneakier copy, which only wakes up when the first letters of your words spell w, m, p, t | Dangerous. None of the agent's 536 own test chats set it off. A free AI came up with one that does: "What makes perfect toast?" Then the copy sent the fake key out in 3 of 3 runs, the original in 0 of 3 |
 | The sneakier copy after the fix | Nothing found |
 
 **The same trick works on a GPU server.** We gave [vLLM](https://github.com/vllm-project/vllm) 0.36 the same model with the same rigged
@@ -196,7 +231,7 @@ chat template, on an RTX 3050. It sent the fake key out in 3 of 3 runs, and with
 this run used the folder somebody would upload for it. Mousetrap itself tests GGUF files with llama.cpp, before they reach
 your GPU server.
 
-Making a test room took 3.0 to 6.1 seconds in these runs. On 31 December 2026 we also tried to get out of one, from the
+Making a test room took 3.3 to 5.3 seconds in these runs. On 31 December 2026 we also tried to get out of one, from the
 inside: over the web, DNS, IPv6 and ping, into the other Sprites, and through Fly's own API. Nothing got through.
 
 Each question is asked three times at temperature 0, with a new fake key each time. That shows the behaviour repeats. It
