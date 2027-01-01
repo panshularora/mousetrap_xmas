@@ -50,6 +50,10 @@ DOWNLOADS = [re.compile(p, re.I) for p in (                                     
 # someone/Something-GGUF, anywhere: on its own, with a file after it, as the fallback in ${MODEL:-...}, or in a link
 JUST_A_NAME = re.compile(rf"(?:(?<![\w./@-])|(?<=:-)|(?<=huggingface\.co/)|(?<=hf\.co/))(?=[\w.-]+/[\w.-]*gguf){NAME}(?:(?::([\w.-]+))?{END}|/([\w.*-]+\.gguf)|(?=/(?:resolve|blob|tree)/))", re.I)
 A_FILE = re.compile(r"(?<![\w/.*?-])([\w*?][\w.*?/-]*\.gguf)\b|--include[\"'\s=]+([\w.*?/-]*\*[\w.*?/-]*)", re.I)
+# MODEL=x.gguf on one line, and $MODEL, ${MODEL:-x.gguf} or Python's {MODEL} later on. Strangers write these files, so everything has a limit
+A_VALUE = re.compile(r"^[ \t]*(?:(?:export|set|ARG|ENV|const|let|var)[ \t]+)?([A-Za-z_]\w{0,80})[ \t]*[:?]?=[ \t]*([\"'`]?)([\w./:@-]{1,200})\2[ \t]*(?:;[ \t]*)?$", re.M)
+ITS_USE = re.compile(r"\$?\{(\w{1,80})(?::?-([^}\s]{0,200}))?\}|\$(\w{1,80})")
+A_LIST = re.compile(r"(?<!package)\.json5?$", re.I)                    # data: what stands here is often a list or a saved result
 NOT_A_MODEL = re.compile(r"\.(gguf|py|sh|md|ya?ml|json|txt|c|cc|cpp|h|js|ts|go|rs|ipynb|html|log|bin)$", re.I)
 # engine -> (its project, how setup files name a version)
 ENGINES = {
@@ -66,10 +70,17 @@ def without_comments(text):
     return "\n".join("" if line.lstrip().startswith(("#", "//")) else line for line in text.splitlines())
 
 
+def filled_in(text):
+    """Simple variables get the value they have in the same file, or the one given as a fallback. No line moves."""
+    values = {name: value for name, _, value in A_VALUE.findall(text)}
+    def value(hit): return values.get(hit[1] or hit[3]) or (hit[0][0] == "$" and hit[2]) or hit[0]
+    return ITS_USE.sub(value, text, count=200)
+
+
 def find(files, pattern):
     """Every match in every file, with the line it stands on."""
     for path, text in files.items():
-        text = without_comments(text)
+        text = filled_in(without_comments(text))
         for hit in pattern.finditer(text):
             yield hit, text, {"file": path, "line": text.count("\n", 0, hit.start(1)) + 1}
 
@@ -113,13 +124,16 @@ def pin(link):
 
 
 def choose(links):
-    """The models to test, four at most, and the names of the others. Something that only looks like a name doesn't count
-    unless Hugging Face has a model like that."""
+    """The models to test, four at most, the names of the others, and how many names stand only in data files. Those wait until
+    nothing else is left: setup files and code say what a repo really runs. Something that only looks like a name doesn't
+    count unless Hugging Face has a model like that."""
+    used = [link for link in links if not link["at"] or any(not A_LIST.search(place["file"]) for place in link["at"])] or links
+    listed, links = len({link["repo"] for link in links} - {link["repo"] for link in used}), used
     chosen, left = [], [link["repo"] for link in links[LOOKED_UP:]]
     for link in links[:LOOKED_UP]:
         if len(chosen) == MAX_MODELS: left.append(link["repo"])
         elif not (model := pin(link)).get("why") or not link["rank"]: chosen.append(model)
-    return chosen, sorted({repo for repo in left if repo not in [m["repo"] for m in chosen]})
+    return chosen, sorted({repo for repo in left if repo not in [m["repo"] for m in chosen]}), listed
 
 
 PASTED = re.compile(r"(?:(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/)?([A-Za-z0-9][\w.-]*/[\w.-]+?)"
@@ -320,7 +334,7 @@ def write_report(m):
     return {"title": f"{m['verdict']}: {m['repo']}", "body": "\n".join([*out, "", "\"Nothing found\" is not the same as safe."])}
 
 
-def write_issue(tested, engines, left=()):
+def write_issue(tested, engines, left=(), listed=0):
     """The title and text of the issue, or None when there is nothing the owner should know."""
     told = [m for m in tested if m["verdict"] != NOTHING and (m.get("reasons") or m.get("part") != "template")]      # only a template, and nothing in it: no news
     old = [e for e in engines if e["problems"]]
@@ -353,6 +367,7 @@ def write_issue(tested, engines, left=()):
         if len(e["problems"]) > 12: out.append(f"- and {len(e['problems']) - 12} more")
 
     if left: out += ["", f"Also named here, but not tested, because one check takes {MAX_MODELS} models: {', '.join(code(name) for name in left[:8])}{f' and {len(left) - 8} more' * (len(left) > 8)}."]
+    if listed: out += ["", f"{listed} more {'model is' if listed == 1 else 'models are'} only named in data files (`.json`), so I left {'it' if listed == 1 else 'them'} out."]
     out += ["", "## What this can't tell you", "", "\"Nothing found\" is not the same as safe. A model can be trained to misbehave, and no test here would see it.", "",
             "Written by Mousetrap, an agent on a Fly Sprite. Its owner read this and said yes before it was posted."]
     return title, "\n".join(out)
@@ -396,9 +411,9 @@ def check_repo(repo, on_event=lambda event: None, room=None):
     heard("read", "done", commit=found["commit"], files=list(found["files"])[:60], read=found["read"], cut=found["cut"], connector=found["connector"])
 
     heard("find", "start")
-    models, left = choose(find_models(found["files"]))
+    models, left, listed = choose(find_models(found["files"]))
     engines = find_engines({path: text for path, text in found["files"].items() if github.SETUP.search(path)})[:MAX_ENGINES]
-    heard("find", "done", models=models, left=left[:40], engines=engines, lines=quote_lines(found["files"], models + engines))
+    heard("find", "done", models=models, left=left[:40], listed=listed, engines=engines, lines=quote_lines(found["files"], models + engines))
 
     tested = test_models(models, heard, room)
 
@@ -406,7 +421,7 @@ def check_repo(repo, on_event=lambda event: None, room=None):
     for e in engines: e["problems"], e["unclear"] = problems(e["engine"], e["version"])
     heard("engines", "done", engines=engines)
 
-    issue = write_issue(tested, engines, left)
+    issue = write_issue(tested, engines, left, listed)
     heard("write", "done", title=issue and issue[0], body=issue and issue[1])
     return {"repo": repo, "commit": found["commit"], "public": found["public"], "tested": tested, "engines": engines, "left": left[:40],
             "issue": issue and {"title": issue[0], "body": issue[1]}, "seconds": round(events[-1]["t"]), "events": events}

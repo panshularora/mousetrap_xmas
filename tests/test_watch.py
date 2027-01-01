@@ -5,6 +5,7 @@ import json
 import os
 import tarfile
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -97,9 +98,42 @@ def test_only_names_that_hugging_face_knows_are_tested(monkeypatch):
     monkeypatch.setattr(watch, "card", card)
     monkeypatch.setattr(watch, "find_file", lambda info, want: {"repo": info, "file": "m.gguf"})
     links = watch.find_models({"x.sh": "hf download gone/A-GGUF\nx=gone/B-GGUF\n" + "\n".join(f"x=a/M{i}-GGUF" for i in range(6))})
-    chosen, left = watch.choose(links)
+    chosen, left, listed = watch.choose(links)
     assert [(m["repo"], m.get("why", "")[:12]) for m in chosen] == [("gone/A-GGUF", "Hugging Face"), ("a/M0-GGUF", ""), ("a/M1-GGUF", ""), ("a/M2-GGUF", "")]
-    assert left == ["a/M3-GGUF", "a/M4-GGUF", "a/M5-GGUF"]
+    assert left == ["a/M3-GGUF", "a/M4-GGUF", "a/M5-GGUF"] and listed == 0
+
+
+def test_a_name_in_a_list_waits_for_what_the_repo_really_runs(monkeypatch):
+    """A .json file is often a list or a saved result. Its names are only tested when no setup file or code names a model."""
+    monkeypatch.setattr(watch, "card", lambda repo: repo)
+    monkeypatch.setattr(watch, "find_file", lambda info, want: {"repo": info, "file": "m.gguf"})
+    runs, listed = {"compose.yml": "command: -hf a/Used-GGUF"}, {"data/all.json": '["a/Used-GGUF", "a/One-GGUF", "https://huggingface.co/a/Two-GGUF/resolve/main/two.gguf"]'}
+    chosen, left, more = watch.choose(watch.find_models({**runs, **listed}))
+    assert [m["repo"] for m in chosen] == ["a/Used-GGUF"] and left == [] and more == 2
+    chosen, left, more = watch.choose(watch.find_models(listed))
+    assert {m["repo"] for m in chosen} == {"a/Used-GGUF", "a/One-GGUF", "a/Two-GGUF"} and left == [] and more == 0
+    assert [m["repo"] for m in watch.choose(watch.find_models({**runs, "package.json": '{"start": "llama-server -hf a/Started-GGUF"}'}))[0]] == ["a/Used-GGUF", "a/Started-GGUF"]
+    told = [watch.write_issue([{**MODEL, "verdict": CHANGED, "reasons": ["r"], "not_tested": []}], [], (), n)[1] for n in (0, 1, 2)]
+    assert "data files" not in told[0] and "1 more model is only named in data files" in told[1] and "2 more models are only named" in told[2]
+
+
+@pytest.mark.parametrize("text, want", [
+    ("MODEL=b-Q8_0.gguf\nURL=https://huggingface.co/a/B-GGUF/resolve/abc123/$MODEL", "b-Q8_0.gguf"),
+    ("export REPO=a/B-GGUF\nFILE='b.gguf'\nhf download \"$REPO\" \"${FILE}\"", "b.gguf"),
+    ("command: -hf ${MODEL:-a/B-GGUF:Q4_K_M}", "Q4_K_M"),
+    ('REPO = "a/B-GGUF"\nFILE = "b.gguf"\nurl = f"https://huggingface.co/{REPO}/resolve/main/{FILE}"', "b.gguf"),
+    ('const REPO = "a/B-GGUF";\nconst FILE = "b.gguf";\nfetch(`https://huggingface.co/${REPO}/resolve/main/${FILE}`)', "b.gguf")])
+def test_simple_variables_are_followed(text, want): assert ("a/B-GGUF", want) in [(m["repo"], m["want"]) for m in watch.find_models({"x.sh": text})]
+
+
+def test_a_variable_nobody_set_stays(): assert watch.filled_in("X=1\ncd $HOME/{x} ${Y} ${X}") == "X=1\ncd $HOME/{x} ${Y} 1"
+
+
+@pytest.mark.parametrize("text", ["A=" + "x" * 190 + "\n" + "$A" * 90_000, "\n" * 190_000, "x" + " " * 190_000 + "y", "x=a" + " " * 190_000 + "b", "${a:-" * 38_000, "{" + "a" * 190_000,
+                                  "$" * 190_000, "{a" * 95_000, "A=b\n" * 47_000, "A=" * 95_000, "export " * 27_000])
+def test_a_hostile_file_costs_little_time_and_memory(text):
+    begin = time.perf_counter()
+    assert len(watch.filled_in(text)) < len(text) + 50_000 and time.perf_counter() - begin < 1
 
 
 @pytest.mark.parametrize("version, wanted, answer", [

@@ -56,8 +56,9 @@ after the test.
 
 Once a night, or when you press the button on your own page, the agent:
 
-1. **reads the setup files** of your repo: `docker-compose.yml`, `Dockerfile`, start scripts, `requirements.txt`
-2. **finds every GGUF model** they download from Hugging Face, and the exact file each link means today
+1. **reads your repo:** the setup files (`docker-compose.yml`, `Dockerfile`, start scripts, `requirements.txt`) and the code
+2. **finds the models** they download from Hugging Face, and the exact file each link means today. It tests four at most in
+   one check. A name that only stands in a data file is counted, not tested
 3. **tests each one** in the test room, against the original it was made from. A file it has tested before isn't tested again
 4. **checks the engines** (SGLang, vLLM, llama.cpp) against the security notices of their own projects
 5. **writes one issue** with what it found, where, the proof, the fix, and what it couldn't test
