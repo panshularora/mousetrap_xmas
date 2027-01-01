@@ -8,7 +8,13 @@ import uuid
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from room import awake
+from room import NoRoom, awake
+
+
+def sorry(error):
+    """What a visitor reads when a live run fails. No details, those are in the log."""
+    if isinstance(error, NoRoom): return "Fly can't make a new test room right now. The recorded runs still work."
+    return "The live run stopped early. The recorded runs still work."
 
 
 class Live:
@@ -20,7 +26,7 @@ class Live:
     def running(self):
         return self.thread is not None and self.thread.is_alive()
 
-    def start(self, name, job, in_words=lambda e: "The live run stopped early. The recorded runs still work."):
+    def start(self, name, job, in_words=sorry):
         """Start `job` in the background. It gets a function to report its progress with."""
         self.id, self.name, self.events, self.error = uuid.uuid4().hex[:12], name, [], None
 

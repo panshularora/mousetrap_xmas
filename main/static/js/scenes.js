@@ -8,7 +8,7 @@ import { asks, cut, facts, FIXED, keyIn, plural, result, RULES, STEPS } from "./
 
 const SWEEP = { easing: "cubic-bezier(.6, 0, .3, 1)" };
 const sorry = (root, text) => { root.append(el("p", { class: "sorry" }, text)); };
-const GONE = "The run stopped before this step.";
+const GONE = "The run stopped before this step was done.";
 
 // ---------------------------------------------------------------- open the file
 

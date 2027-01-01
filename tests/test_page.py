@@ -11,6 +11,7 @@ import app
 import live as lives
 import owner
 import store
+from room import NoRoom
 from verdict import DANGEROUS, NOT_FULLY, NOTHING, decide
 
 STATIC = Path(app.STATIC)
@@ -127,12 +128,13 @@ def test_everyone_watches_the_same_live_run(live):
     assert stream.text.rstrip().splitlines()[-2:] == ["event: end", 'data: {"error": null}']
 
 
-def test_a_failed_live_run_says_so_without_details(live, monkeypatch):
-    def broken(*_, **__): raise RuntimeError("secret path C:/somewhere")
+@pytest.mark.parametrize("kind, said", [(RuntimeError, "stopped early"), (NoRoom, "can't make a new test room")])
+def test_a_failed_live_run_says_so_without_details(live, monkeypatch, kind, said):
+    def broken(*_, **__): raise kind("secret path C:/somewhere")
     monkeypatch.setattr(app, "check_model", broken)
     run = client.post("/api/live/rigged").json()
     text = client.get(f"/api/live/{run['id']}").text
-    assert "stopped early" in text and "secret" not in text
+    assert said in text and "recorded runs still work" in text and "secret" not in text
 
 
 def test_live_runs_refuse_strangers_and_unknown_models(live):

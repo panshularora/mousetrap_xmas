@@ -35,9 +35,14 @@ CLEAN = "clean"            # the saved state every copy starts from
 PART = 32_000_000          # files travel in parts of this size
 ASK_AGAIN, BUSY_SECONDS = 3, 30     # a room is gone in two seconds. Asked again while it's at it, Fly answers with an error
 READY_SECONDS = 150        # a new room takes about 8. One that isn't ready by then is not used
+NO_SECONDS = 30            # while the last copy is going, Fly says no for a moment. After this long, it means it
 BRIDGE = "sprite.internal" # where Fly itself answers, inside a Sprite
 DOOR = "tests--{}.sprite.internal"
 SPRITE_ENV = shutil.which("sprite-env") or "/.sprite/bin/sprite-env"
+
+
+class NoRoom(RuntimeError):
+    """Fly won't make a test room, for example because the free credit is used up."""
 
 
 def nothing(event): pass
@@ -162,7 +167,7 @@ class SpriteRoom:
 
     def new(self):
         """A brand-new Sprite for one model: a copy of a room in which no model has ever run. Returns its name and the time it took."""
-        started = time.time()
+        started, refused = time.time(), None
         while True:
             self.close()
             copy = f"{self.name}-{uuid.uuid4().hex[:8]}"
@@ -170,7 +175,8 @@ class SpriteRoom:
                 ask_fly(self.name, "fork", id=CLEAN, new_sprite_name=copy)
                 break
             except (OSError, ValueError, RuntimeError, http.client.HTTPException) as e:
-                if time.time() - started > READY_SECONDS: raise RuntimeError(f"Fly could not make a test room: {e}") from None
+                refused = refused or time.time()
+                if time.time() - refused > NO_SECONDS: raise NoRoom(f"Fly could not make a test room: {e}") from None
                 time.sleep(1.5)                       # a free account may have three Sprites, and the last copy still counts for a moment
         self.address = DOOR.format(copy)
         while self.knock().get("used") is not False:

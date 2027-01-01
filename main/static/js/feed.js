@@ -4,11 +4,12 @@ export class Feed {
   constructor(events = [], ended = true) {
     this.events = events;
     this.ended = ended;
+    this.problem = null;             // why a live run stopped early
     this.waiting = [];
   }
 
   push(event) { this.events.push(event); this.wake(); }
-  end() { this.ended = true; this.wake(); }
+  end(problem = null) { Object.assign(this, { ended: true, problem }); this.wake(); }
   wake() { this.waiting.splice(0).forEach(go => go()); }
 
   /** Every event of one step, waiting for the ones that haven't happened yet. */

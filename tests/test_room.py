@@ -132,8 +132,8 @@ def test_it_waits_until_fly_has_a_place_for_the_next_room(place, monkeypatch):
     assert len(place.fly.copies) == 1 and [o for o, _ in place.fly.said] == ["fork"] * 3
     place.close()
     place.fly.no = ["Placement unavailable."] * 10**5
-    monkeypatch.setattr(rooms, "READY_SECONDS", .1)
-    with pytest.raises(RuntimeError, match="could not make a test room: Placement unavailable"): place.new()
+    monkeypatch.setattr(rooms, "NO_SECONDS", .1)
+    with pytest.raises(rooms.NoRoom, match="could not make a test room: Placement unavailable"): place.new()
 
 
 def test_a_room_with_a_way_out_is_not_used(place, monkeypatch):

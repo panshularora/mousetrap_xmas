@@ -43,7 +43,9 @@ export class Stage {
   }
 
   /** The step after the current one, or null at the end of the run. */
-  next() { return this.at < this.act.last(this.feed.events) ? this.at + 1 : null; }
+  next() { return !this.stopped() && this.at < this.act.last(this.feed.events) ? this.at + 1 : null; }
+  /** Did a live run stop early, in this step or before it? */
+  stopped() { return Boolean(this.feed.problem) && !this.closed(this.act.steps[this.at]); }
   opened({ id, from = [id, 1] }) { return this.feed.has(...from); }
   closed({ id, to = [id, 1] }) { return this.feed.has(...to, "done"); }
 
@@ -64,7 +66,7 @@ export class Stage {
       if (show !== this.show) return;
       this.finished = true;
       this.reached = Math.max(this.reached, i);
-      const { sees = "", decides = "" } = this.closed(step) ? this.act.tell(step.id, this.feed.events, this.run) : {};
+      const { sees = "", decides = "" } = this.closed(step) ? this.act.tell(step.id, this.feed.events, this.run) : { sees: this.feed.problem ?? "" };
       this.words.sees.textContent = sees;
       this.words.sees.classList.remove("busy");
       this.words.decides.textContent = decides;
@@ -81,6 +83,7 @@ export class Stage {
   }
 
   press() {
+    if (this.stopped()) return this.open({ ...this.run, live: false });
     if (this.show.paused) this.show.resume();
     else if (!this.finished || this.onwards && this.next() !== null) this.show.pause();
     else return this.go(this.next() ?? 0);
@@ -94,17 +97,19 @@ export class Stage {
       button.disabled = !opened && i !== this.at;
       button.setAttribute("aria-current", i === this.at ? "step" : "false");
       root.className = i === this.at ? "now" : i <= this.reached ? "past" : "";
-      label.textContent = found ? found[0] : this.feed.ended && !opened ? this.feed.broken ? "didn't run" : "skipped" : i === this.at ? "now" : "";
+      const missed = this.feed.problem && !this.closed(step) ? opened ? "stopped" : "didn't run" : this.feed.ended && !opened && "skipped";
+      label.textContent = found ? found[0] : missed || (i === this.at ? "now" : "");
       label.className = `step-result ${found ? found[1] : ""}`;
     });
-    const place = this.act.place?.(this.act.steps[this.at].id, this.feed.events, this.run);
+    const stopped = this.stopped(), place = !stopped && this.act.place?.(this.act.steps[this.at].id, this.feed.events, this.run);
     this.place.hidden = !place;
     this.place.className = `place${place?.own ? " own" : ""}`;
     this.place.replaceChildren(...place ? [el("span", {}, place.text), el("code", {}, place.name)] : []);
     const next = this.next(), over = this.finished && next === null;
-    this.button.textContent = this.show.paused ? "Play" : over ? "Play again" : this.finished && !this.onwards ? "Play on" : "Pause";
+    this.button.textContent = stopped ? "Play the recorded run" : this.show.paused ? "Play" : over ? "Play again" : this.finished && !this.onwards ? "Play on" : "Pause";
     this.button.disabled = false;
     this.skip.disabled = next === null;
+    this.skip.hidden = stopped;
     this.placeMarker();
     this.changed();
   }
@@ -135,12 +140,10 @@ export async function goLive(stage, model, run) {
   const feed = new Feed([], false), source = new EventSource(`/api/live/${answer.id}`);
   const finish = problem => {
     source.close();
-    feed.broken = Boolean(problem);
-    feed.end();
+    feed.end(problem);
     if (stage.feed !== feed) return;              // the visitor has moved on to another run
     stage.badge.textContent = problem ? "Live run, stopped early." : "Live run, finished a moment ago.";
     stage.refresh();
-    if (problem) stage.words.sees.textContent = problem;
   };
   source.onmessage = e => { feed.push(JSON.parse(e.data)); if (stage.feed === feed) stage.refresh(); };
   source.addEventListener("end", e => finish(JSON.parse(e.data).error));
