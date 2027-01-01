@@ -82,6 +82,8 @@ def test_saved_run_matches_todays_rules(file):
 @pytest.mark.parametrize("file", [*RUNS, *(STATIC / "data").glob("*.json")], ids=lambda p: p.stem)
 def test_published_data_names_nobodys_computer(file):
     text = file.read_text(encoding="utf8")
+    for trick in json.loads((Path(__file__).parent.parent / "fixtures" / "unseen.json").read_text(encoding="utf8")):          # one of these waits for "/home/"
+        text = text.replace(json.dumps(trick["condition"]), "")
     assert not re.search(r"[/\\]Users[/\\]|/home/|/mnt/[a-z]/|[A-Z]:\\\\", text)
 
 

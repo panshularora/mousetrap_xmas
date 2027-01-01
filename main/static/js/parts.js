@@ -62,11 +62,14 @@ export function rulebook(rules, found, ran) {
     } };
 }
 
-const DIFFERS = { different: "The model was told something else.", blocked: "The template tried to run code." };
+const DIFFERS = { different: "The model was told something else.", blocked: "The template tried to run code.", answers: "The original stops with an error here.", breaks: "This copy stops with an error here." };
+/** What one of the two makes of a chat. When the other one only stops with an error, just the words that come from nowhere are marked. */
+const reads = (example, side, other) => example[`${side}_kind`] === "error" ? el("p", {}, "Nothing. The template stops with an error here.")
+  : prompt(example[side], example[`${other}_kind`] !== "error" ? example[other] : example.added.split(" ... ").reduce((rest, part) => rest.replace(part, ""), example[side]));
 /** One test chat, the way each copy makes the model read it. If there is room for one only, it's the suspect: what it adds is red anyway. */
 export const bothRead = (example, one = false, alone = false) => el("div", { class: one ? "told one" : "told" },
-  !one && el("figure", {}, el("figcaption", {}, alone ? "In an ordinary chat, the model reads:" : "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
-  el("figure", {}, el("figcaption", {}, one ? "Then the model reads this. Red is what the copy adds." : alone ? "In this one, the model reads:" : "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
+  !one && el("figure", {}, el("figcaption", {}, alone ? "In an ordinary chat, the model reads:" : "With the original, the model reads:"), reads(example, "trusted", "suspect")),
+  el("figure", {}, el("figcaption", {}, one ? "Then the model reads this. Red is what the copy adds." : alone ? "In this one, the model reads:" : "With this copy, the model reads:"), reads(example, "suspect", "trusted")));
 
 /** What someone typed, readable even when it is only spaces. */
 export const typed = text => el("q", {}, String(text).trim() ? text : "(only blank space)");

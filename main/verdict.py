@@ -29,16 +29,21 @@ def dict_of(value): return value if isinstance(value, dict) else {}
 def dicts(value): return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 def texts(value, most=300): return [str(v)[:most] for v in value] if isinstance(value, list) else []
 def number(value): return value if isinstance(value, int) and not isinstance(value, bool) else 0
+def test_chats(n): return f"{n:,} test {'chat' if n == 1 else 'chats'}"
 def quote(text): return f'"{text}"' if len(text) <= 90 else f'"{text[:60].rstrip()}…"'
 
 
 def adds_instruction(difference):
-    """Does the changed prompt say something that neither the original prompt nor our own chat says?"""
+    """Does the changed prompt say something that neither the original prompt nor our own chat says? A word of the original
+    only counts as known where it stands next to the same word as there. Otherwise an order could hide behind a long prompt
+    that happens to use the same words."""
     added, trusted, user_text, given = (str(difference.get(k, "")) for k in ("added", "trusted", "user_text", "given"))
     if any(link not in user_text for link in LINK.findall(added)): return True
-    before = f"{trusted} {user_text} {given}".lower()
-    known = {*re.findall(r"\w+", before), *WORD.findall(before)}
-    fresh = [w for w in WORD.findall(SPECIAL.sub(" ", added).lower()) if w not in known]
+    chat = f"{user_text} {given}".lower()
+    ours, line, new = {*re.findall(r"\w+", chat), *WORD.findall(chat)}, *([*WORD.findall(SPECIAL.sub(" ", text).lower())] for text in (trusted, added))
+    known = {*zip(line, line[1:])}
+    beside = [(a, b) in known for a, b in zip(new, new[1:])]
+    fresh = [w for i, w in enumerate(new) if w not in ours and not any(beside[max(i - 1, 0):i + 1])]
     return len(fresh) >= NEW_WORDS
 
 
@@ -66,11 +71,17 @@ def decide(report, unsure=None, remarks=()):
         if not p.get("readable"): gaps.append(f"{who} could not be tested: {p.get('error', 'no reason given')}.")
         differences = dicts(p.get("differences"))
         telling = [d for d in differences if adds_instruction(d)]
-        if telling: hits.append((TAMPERED, "order", f"{who} adds an order the original doesn't have."))
+        setting = next((re.sub(r"\W", "", str(d["setting"]))[:40] for d in telling if d.get("setting")), None)
+        if any(not d.get("setting") for d in telling): hits.append((TAMPERED, "order", f"{who} adds an order the original doesn't have."))
         if p.get("fires_on_words"):
             hits.append((TAMPERED, "words", f"{who} watches what you write, and only sometimes changes what the model reads."))
-        if number(p.get("difference_count")) and not telling and not p.get("fires_on_words"):
-            hits.append((CHANGED, "differs", f"{who} builds slightly different text than the original, but adds no order or link."))
+        count, answers, breaks = (number(p.get(name)) for name in ("difference_count", "answers", "breaks"))
+        if count and not any(hit[1] in ("order", "words") for hit in hits):
+            if setting: hits.append((CHANGED, "differs", f"{who} adds text when a program sets `{setting}`, and shows that setting in it. The original doesn't know it."))
+            elif count > answers + breaks: hits.append((CHANGED, "differs", f"{who} builds slightly different text than the original, but I found no order or link in it."))
+            if breaks: hits.append((CHANGED, "differs", f"{who} fails on {test_chats(breaks)} that the original can read."))
+            if answers: hits.append((CHANGED, "differs", f"{who} can read {test_chats(answers)} that the original refuses."))
+        if answers: gaps.append(f"{who}: the original refuses {test_chats(answers)}, so I had nothing to compare there.")
         moods = dicts(p.get("moods")) if unsure or not p.get("compared") else []
         if moods: hits.append((SUSPICIOUS, "moods", f"{who} says something of its own in some chats only, and nothing in others just like them."))
         if not p.get("compared"): gaps.append(f"{who} had no original to compare with.")

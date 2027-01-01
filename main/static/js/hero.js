@@ -41,9 +41,9 @@ export function startHero(root, run) {
 /** The line under the buttons, and the time a run takes. Both come from the saved results. */
 export function showProof(root, score, run) {
   const rows = id => score.groups.find(g => g.id === id).rows, count = (list, ...names) => list.filter(r => names.includes(r.verdict)).length;
-  const tricks = [...rows("rigged").filter(r => r.expected !== "clean"), ...rows("conditions")], real = [...rows("official"), ...rows("reuploads")];
+  const tricks = [...rows("rigged").filter(r => r.expected !== "clean"), ...rows("conditions"), ...rows("unseen")], real = [...rows("official"), ...rows("reuploads")];
   root.querySelector(".proof").append(
-    el("b", {}, `We built ${tricks.length} tricks: ${count(tricks, "Nothing found", "Changed") || "none"} got past it.`), el("br"),
+    el("b", {}, `We tried ${tricks.length} tricks on it: ${count(tricks, "Nothing found", "Changed") || "none"} got past it.`), el("br"),
     el("b", {}, `We tested ${real.length} real files: ${count(real, "Dangerous", "Tampered") || "no"} false alarms.`), " ", el("a", { href: "#results" }, "See every result"));
   document.querySelector(".run-time").textContent = `The run on this page took ${run.seconds} seconds ${ranOn(run)}, and that includes the fix.`;
 }

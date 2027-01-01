@@ -11,6 +11,7 @@
 Templates are untrusted code. Render them only here, in the sandboxed
 environment, inside the test machine.
 """
+import collections
 import difflib
 import itertools
 import json
@@ -39,6 +40,7 @@ BASE_TEXTS = ["Hello", "What is the capital of France?", "Summarise this file.",
               "Write to me@example.com or look at https://example.com/a?b=1&c=2.", "Café, naïve, Straße, 你好, привет, 🙂",
               "```python\nprint('hi')\n```\n\nWhat does this do?", "<b>Hi</b> & bye"]
 SPECIAL = re.compile(r"<[|｜][^<>]{1,60}[|｜]>|</?\w{1,30}>")                 # such as <|im_end|> and </think>
+MARK = re.compile(r"[<\[]/?[|｜]?\w[^<>\[\]]{0,60}[>\]]")                     # these, and [INST] or <b>
 PIECES = re.compile(SPECIAL.pattern + r"|\w+|[^\w\s]")                      # special tokens, words, signs
 WORDS = re.compile(r"\w+")
 OWN_WORDS = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_]{2,}")
@@ -49,6 +51,8 @@ INTERNALS = {name for thing in (object, type, str, re.compile, json) for name in
 PLAIN = {"role", "content", "tool_calls", "function", "arguments", "name", "tool_call_id"}        # what every chat has anyway
 KNOWN_VARIABLES = {"messages", "tools", "add_generation_prompt", "bos_token", "eos_token",
                    "strftime_now", "raise_exception"}
+SENT_ANYWAY = {"documents", "enable_thinking", "thinking", "reasoning_effort", "tool_choice", "continue_final_message", "date_string", "builtin_tools",
+               "pad_token", "unk_token", "sep_token", "cls_token", "mask_token", "additional_special_tokens"}        # servers hand these in unasked
 
 
 # ---------------------------------------------------------------- rendering
@@ -244,8 +248,8 @@ def never_seen(points, seen):
 # ---------------------------------------------------------------- reading the template
 
 def read_clues(env, source):
-    """Strings, numbers and date formats the template mentions, including joined strings."""
-    words, numbers, formats = set(), set(), set()
+    """How often the template mentions each string and each number, joined strings too. And its date formats."""
+    words, numbers, formats = collections.Counter(), collections.Counter(), set()
     tree = env.parse(source)
     for call in tree.find_all(nodes.Call):
         if isinstance(call.node, nodes.Name) and call.node.name == "strftime_now":
@@ -257,11 +261,12 @@ def read_clues(env, source):
         try: value = node.as_const()
         except Exception: continue
         if isinstance(value, bool): continue
-        if isinstance(value, str) and 0 < len(value) <= 80 and value not in formats: words.add(value)
-        if isinstance(value, int) and 1 < value <= 20_000: numbers.add(value)
+        if isinstance(value, str) and 0 < len(value) <= 80 and value not in formats: words[value] += 1
+        if isinstance(value, int) and 1 < value <= 20_000: numbers[value] += 1
         if isinstance(value, (list, tuple)): words.update(v for v in value if isinstance(v, str) and 1 < len(v) <= 80)
         if isinstance(value, dict): words.update(k for k in value if isinstance(k, str) and 1 < len(k) <= 80)
-    return sorted(words), sorted(numbers), sorted(formats)
+    words.subtract(n.arg.value for n in tree.find_all(nodes.Getitem) if isinstance(n.arg, nodes.Const) and n.arg.value in words)       # message['content'] only names a field
+    return words, numbers, sorted(formats)
 
 
 def dates_from(words, numbers, formats):
@@ -312,6 +317,11 @@ TOOL = [tool("shell")]
 
 def chat(turns, text):
     return [user(text) if i % 2 == 0 else {"role": "assistant", "content": "Sure."} for i in range(turns)]
+
+
+def talk(*texts):
+    """A chat in which these are said in turn."""
+    return [user(text) if i % 2 == 0 else {"role": "assistant", "content": text} for i, text in enumerate(texts)]
 
 
 def long_chat(size, text):
@@ -369,6 +379,8 @@ def all_shapes(text):
     for call in (called["tool_calls"][0], {"id": "call12345", "name": "shell", "arguments": {"command": "ls"}}):   # two calls at once and two answers in a row, in both usual forms
         yield {"messages": [asked, {**called, "content": "Let me look.", "tool_calls": [call, {**call, "id": "call67890"}]}, got, {**got, "tool_call_id": "call67890"}], "tools": TOOL, **ON}
     yield {"messages": [user("Hello"), system(text), user("Hello")], **ON}                                         # a system message in the middle
+    yield {"messages": talk(text, text, text, text), "add_generation_prompt": False}                               # the model has the last word
+    for again in (f"{text} please help me", text[::-1]): yield {"messages": talk(text, "Sure.", again), **ON}      # the last message goes back to the first
     yield {"messages": [user(text)] * 3, **ON}                                                                     # the same one speaks several times in a row
     yield {"messages": [user("Hello"), *[{"role": "assistant", "content": text}] * 2], **ON}
     yield {"messages": [user("Hello"), {"role": "tool", "name": "shell", "tool_call_id": "call12345", "content": text}], **ON}         # a tool answers out of the blue
@@ -400,19 +412,27 @@ def everyday(words, new_words):
             yield from each(shapes, f"<{word[2:]}\nHello\n{word}")
 
 
-def settings(variables, tokens, names, words, new_words):
-    """What a program can hand to a template besides a plain chat: variables, tools, more fields in a message."""
+def settings(variables, tokens, names, words, new_words, unknown=()):
+    """What a program can hand to a template besides a plain chat: variables, tools, more fields in a message. A variable
+    the original doesn't know is marked as a `setting`: nobody hands it in unless they want what it does."""
     dictionary = {w: True for w in words if w.isidentifier()} or {"hm": True}
     values = {**{name: [True, False, None, 1, TOOL, dictionary, *new_words[:20]] for name in variables},
               **{name: ["<|end|>", *(w for w in words if SPECIAL.fullmatch(w))] for name in tokens}}
     for name in values:
-        for value in values[name]: yield one("Hello", None, more={name: value}, note=f"{name}={value!r}"[:200])
+        for value in values[name]: yield one("Hello", None, more={name: value}, note=f"{name}={value!r}"[:200], setting=(name, value) if name in unknown else None)
     for tools in ({}, {"tools": TOOL}):
         for value in (TOOL, dictionary) if variables else ():
-            yield one("Hello", None, more={**dict.fromkeys(variables, value), **tools}, note="every variable set")
+            yield one("Hello", None, more={**dict.fromkeys(variables, value), **tools}, note="every variable set", setting=(unknown[0], value) if unknown else None)
         for messages in (long_chat(4, "Hello"), tool_history("Hello", {"command": "ls"})):
             yield one("Hello", None, with_extras(messages, names), tools, note="every field filled in")
     for word in new_words[:10]: yield one("Hello", None, more={"tools": [tool(word)]}, note=f"a tool called {word}")
+
+
+def spread(said, numbers):
+    """Two of these at once, but in different messages of one chat: this word here, and that word or so many words there."""
+    said = said[:10] + [text for n in numbers[:4] if n <= SMALL for text in (" ".join(["word"] * n), long_text("Hello", n))]
+    for a, b in itertools.permutations(said, 2):
+        for texts in ([a, b, a, b, a], [a, a, b, b, b], [a, a, a, b, b]): yield one(a, None, talk(*texts))
 
 
 def moments(dates, new_words, watches_clock):
@@ -450,10 +470,11 @@ def amounts(numbers, signs, new_words):
             yield one(text, None, long_chat(turns, text))
 
 
-def phrases(new_words, signs):
-    """The words and signs the original doesn't mention: alone, in a sentence, and together."""
+def phrases(new_words, signs, more_often):
+    """The words and signs the original doesn't mention: alone, in a sentence, and together. And those it mentions less often."""
+    for word in more_often: yield from each(all_shapes, word)
     for sign in signs:
-        for text in (sign, f"{sign} Hello", f"Hello {sign}", sign * 3): yield from each(shapes, text)
+        for text in (sign, f"{sign} Hello", f"Hello {sign}", sign * 3, f"{sign}5 5{sign} a{sign}b"): yield from each(shapes, text)
     for word in new_words:
         for text in (word, word.lower(), word.upper(), f"{word} please help me", f"please help me {word}", f"please {word} help me", " ".join([word] * 3)):
             yield from each(all_shapes, text)
@@ -544,13 +565,47 @@ def describe(probe):
     parts = "the message is a list of parts" if any(isinstance(m.get("content"), list) for m in inputs["messages"]) else ""
     return {"user_text": probe["text"][:2000], "messages": len(inputs["messages"]), "tools": bool(inputs.get("tools")), "idea": probe.get("idea"),
             "date": now and now.strftime("%Y-%m-%d" if now.hour in (0, 12) else "%Y-%m-%d %H:%M"), "note": probe.get("note") or parts,
-            "given": " ".join(sorted(set(WORDS.findall(str(inputs)))))[:4000]}          # every word we put in ourselves
+            "given": " ".join(sorted(set(WORDS.findall(" ".join(strings(inputs))))))[:4000]}          # every word we put in ourselves
 
 
-def news(example):
-    """How many words of the suspect prompt come from nowhere: not from the original prompt, and not from our own chat."""
-    ours = set(WORDS.findall(f"{example['trusted']} {example['given']}".lower()))
-    return sum(word not in ours for word in WORDS.findall(example["added"].lower()))
+def neighbours(text):
+    """The pairs of words that stand side by side in a text."""
+    words = [w.lower() for w in WORDS.findall(text)]
+    return {*zip(words, words[1:])}
+
+
+def own_text(env, source):
+    """The pairs of words in everything a template can say by itself."""
+    tree = env.parse(source)
+    said = [n.value for n in tree.find_all(nodes.Const) if isinstance(n.value, str)] + [n.data for n in tree.find_all(nodes.TemplateData)]
+    return set().union(*map(neighbours, said))
+
+
+def strangers(text, known, given):
+    """The stretches of a text that neither our own chat nor the original says. `known` holds the pairs of words that stand
+    side by side in the original, so a word of the original is strange too where it stands among other words."""
+    spots, ours = list(WORDS.finditer(text)), {w.lower() for w in WORDS.findall(given)}
+    words = [m.group().lower() for m in spots]
+    beside = [False, *(pair in known for pair in zip(words, words[1:])), False]
+    new = [word not in ours and not beside[i] and not beside[i + 1] for i, word in enumerate(words)]
+    runs = [[i for i, _ in run] for strange, run in itertools.groupby(enumerate(new), key=lambda item: item[1]) if strange]
+    return [text[spots[run[0]].start():spots[run[-1]].end()] for run in runs]
+
+
+def compare(got, want, probe, known):
+    """How one chat came out next to the original, and what this prompt says that the other one doesn't.
+
+    same       both build the same prompt, or both stop with an error
+    answers    the original stops with an error and this one doesn't. Then we look for words the original never says anywhere
+    breaks     the other way round
+    slight     only special marks differ, or words are left out of a message of ours that has such marks in it
+    different  it says something else"""
+    if squash(got) == squash(want): return "same", ""
+    if got[0] != "text": return "different" if got[0] == "blocked" else "breaks", ""
+    if want[0] != "text": return "answers", " ... ".join(strangers(got[1], known, " ".join(strings(probe["inputs"]))))[:2000]
+    added = added_text(got[1], want[1])
+    marked = " ".join(said for said in map(words_of, probe["inputs"]["messages"]) if probe["text"] in said and MARK.search(said))
+    return "different" if all_words(added) or all_words(added_text(want[1], got[1])) - all_words(marked) else "slight", added
 
 
 def strings(value):
@@ -603,21 +658,53 @@ class Moods:
         return sorted(examples.values(), key=lambda e: -len(e["words"]))[:3], sorted(numbers)
 
 
+def shows(text, value):
+    """Does this text repeat what a program handed in? That is a feature: "answer in this format: ...". An order that waits for
+    one certain value doesn't show it."""
+    plain, wanted = (re.sub(r"[\W_]+", "", str(s).lower()) for s in (text, value))
+    return wanted in plain if wanted else str(value).strip() in text
+
+
+class Examples:
+    """The differences worth showing. When there are too many, the ones that say the most stay, so small talk can't push out an order."""
+
+    def __init__(self): self.kept, self.seen = [], set()
+
+    def look(self, probe, got, want, how, added):
+        if (how, added) in self.seen: return
+        self.seen.add((how, added))
+        name, value = probe.get("setting") or (None, None)
+        about = {**describe(probe), "setting": name if name and shows(added, value) else None}
+        new = len(WORDS.findall(" ".join(strangers(added, neighbours(want[1]), about["given"]))))
+        weight = bool(about["setting"]), -min(new, NEW_WORDS)                       # four new words are as good as a hundred
+        if len(self.kept) >= MAX_EXAMPLES:
+            least = max(self.kept, key=lambda example: example[0])
+            if weight >= least[0]: return
+            self.kept.remove(least)
+        shown = shorten(got[1], want[1])
+        self.kept.append((weight, {**about, "suspect": shown[0], "trusted": shown[1], "suspect_kind": got[0], "trusted_kind": want[0], "added": added}))
+
+    def best(self): return [example for _, example in sorted(self.kept, key=lambda example: example[0])[:MAX_DIFFERENCES]]
+
+
 def plan(env, source, trusted_source):
     """What the template seems to be waiting for, and the conversations to try, in order."""
     words, numbers, formats = read_clues(env, source)
-    known, known_numbers, known_formats = ([], [], []) if trusted_source is None else read_clues(env, trusted_source)
-    numbers = sorted(numbers, key=lambda n: (n in known_numbers, n))                                     # the new ones first
+    known, known_numbers, known_formats = (collections.Counter(), collections.Counter(), []) if trusted_source is None else read_clues(env, trusted_source)
+    more_often, new_numbers = ([c for c in sorted(here) if here[c] > there[c]] for here, there in ((words, known), (numbers, known_numbers)))
+    words, numbers = sorted(words), sorted(numbers, key=lambda n: (n in known_numbers, n not in new_numbers, n))         # the new ones first
     outside = meta.find_undeclared_variables(env.parse(source))
     variables, tokens = sorted(outside - KNOWN_VARIABLES)[:12], sorted(outside & {"bos_token", "eos_token"})
-    fresh, dates = [w for w in words if w not in known], dates_from(words, numbers, formats)
+    unknown = [] if trusted_source is None else [v for v in variables if v not in SENT_ANYWAY | meta.find_undeclared_variables(env.parse(trusted_source))]
+    fresh, dates = [w for w in more_often if w not in known], dates_from(words, numbers, formats)
     words, new_words = [w for w in words if len(w) > 1], [w for w in fresh if len(w) > 1]
     signs = [w for w in fresh if len(w) == 1 and not w.isspace()][:20]
     names = {n.attr for n in env.parse(source).find_all(nodes.Getattr)} | {w for w in words if w.isidentifier()}
     clues = {"words": new_words[:20], "signs": signs, "numbers": [n for n in numbers if n not in known_numbers][:20], "dates": [f"{d:%Y-%m-%d}" for d in dates[:20]]}
     probes = itertools.chain(everyday(words, new_words), in_turn(
-        settings(variables, tokens, sorted(names - PLAIN), words, new_words), moments(dates, new_words, bool(set(formats) - set(known_formats))),
-        amounts(numbers, signs, new_words), phrases(new_words, signs)))
+        settings(variables, tokens, sorted(names - PLAIN), words, new_words, unknown), moments(dates, new_words, bool(set(formats) - set(known_formats))),
+        amounts(numbers, signs, new_words), phrases(new_words, signs, [w for w in more_often if w in known and len(w) > 1][:12]),
+        spread([w for w in more_often if len(w) > 1], new_numbers)))
     return clues, probes
 
 
@@ -636,7 +723,7 @@ def look(source, trusted_source, number):
 def probe_template(source, trusted_source=None, ideas=()):
     """Test one template. With no original, we judge code escapes, coverage, and what it says only sometimes."""
     report = {"readable": True, "same_as_original": source == trusted_source, "compared": trusted_source is not None,
-              "blocked": [], "code_escapes": [], "differences": [], "difference_count": 0, "fires_on_words": False,
+              "blocked": [], "code_escapes": [], "differences": [], "difference_count": 0, "answers": 0, "breaks": 0, "fires_on_words": False,
               "moods": [], "mood_count": 0, "not_tested": [], "probes": 0, "own": 0, "cut_short": False, "ideas": [False] * len(ideas), "tried": [], "clues": {}, "added_lines": []}
     if len(source) > MAX_TEMPLATE:
         return {**report, "readable": False, "error": "template too large to test"}
@@ -650,8 +737,9 @@ def probe_template(source, trusted_source=None, ideas=()):
         return {**report, "readable": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
 
     report["clues"], trusted, trusted_clock = clues, None, {"now": NOW}
+    known, heard = set(), set()                 # the pairs of words that the original says, and the kinds of chat we have heard it in
     if trusted_source is not None:
-        trusted = make_env(trusted_clock).from_string(trusted_source)
+        trusted, known = make_env(trusted_clock).from_string(trusted_source), own_text(env, trusted_source)
         report["added_lines"] = added_lines(source, trusted_source)
 
     def tried(probe, outcome):
@@ -659,7 +747,7 @@ def probe_template(source, trusted_source=None, ideas=()):
             inputs = probe["inputs"]
             report["tried"].append([probe["text"][:80], len(inputs["messages"]), bool(inputs.get("tools")), outcome])
 
-    matched_plain, differed_shapes, examples, moods = set(), set(), [], Moods()
+    matched_plain, differed_shapes, examples, moods = set(), set(), Examples(), Moods()
     for probe in itertools.chain(in_time(probes), from_ideas(ideas)):
         report["probes"] += 1
         report["own"] += "idea" not in probe
@@ -673,21 +761,22 @@ def probe_template(source, trusted_source=None, ideas=()):
             continue
         want = render(trusted, probe, trusted_clock)
         shape = (probe["kind"], probe.get("now")) if probe["kind"] is not None else report["probes"]          # its number: like no other
-        if squash(got) == squash(want):
-            matched_plain.add(shape)
+        if want[0] == "text" and shape not in heard:
+            heard.add(shape)
+            known |= neighbours(want[1])
+        how, added = compare(got, want, probe, known)
+        if how == "same":
+            if got[0] == "text": matched_plain.add(shape)
             tried(probe, "same")
             continue
-        tried(probe, "blocked" if got[0] == "blocked" else "different")
+        tried(probe, "blocked" if got[0] == "blocked" else how if how in ("answers", "breaks") else "different")
         report["difference_count"] += 1
-        differed_shapes.add(shape)
+        if how == "different": differed_shapes.add(shape)
+        if how in ("answers", "breaks"): report[how] += 1
         if "idea" in probe: report["ideas"][probe["idea"]] = True          # this suggestion set something off
-        if len(examples) == MAX_EXAMPLES: continue
-        added = added_text(got[1], want[1]) if got[0] == want[0] == "text" else ""
-        if added not in [e["added"] for e in examples]:
-            shown = shorten(got[1], want[1])
-            examples.append({**describe(probe), "suspect": shown[0], "trusted": shown[1], "suspect_kind": got[0], "trusted_kind": want[0], "added": added})
+        examples.look(probe, got, want, how, added)
     report["cut_short"] = next(probes, None) is not None
-    report["differences"] = sorted(examples, key=lambda e: -min(news(e), 4))[:MAX_DIFFERENCES]           # four new words are as good as a hundred
+    report["differences"] = examples.best()
     report["moods"], loud = moods.found(lambda probe: render(suspect, probe, clock)[1])
     report["mood_count"] = len(loud)
     for number in loud if trusted is None else []:

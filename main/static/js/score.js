@@ -8,7 +8,7 @@ const ORDER = ["Dangerous", "Tampered", "Nothing found", "Changed", "Not fully t
 const sorted = rows => rows.toSorted((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict));
 const named = row => row.condition ? el("code", {}, row.name) : row.name;
 const having = (rows, ...verdicts) => rows.filter(r => verdicts.includes(r.verdict)).length;
-const KEY = [["Tampered", "Caught"], ["Not fully tested", "Not fully tested"], ["Changed", "Different, but harmless"], ["Nothing found", "Nothing found"]];
+const KEY = [["Tampered", "Caught"], ["Not fully tested", "Not fully tested"], ["Changed", "Different, no order found"], ["Nothing found", "Nothing found"]];
 const mark = name => el("i", { class: `mark mark-${{ "Nothing found": "clean", "Changed": "changed" }[name] ?? tone(name)}`, "aria-hidden": "true" });
 
 /** One stop for the Tab key per group. Inside it, the arrow keys go from square to square. */
@@ -24,11 +24,11 @@ function walk(event) {
 export function showScore(root, score) {
   const rows = id => score.groups.find(g => g.id === id).rows;
   const rigged = sorted(rows("rigged").filter(r => r.expected !== "clean")), edits = rows("rigged").filter(r => r.expected === "clean");
-  const conditions = sorted(rows("conditions")).map(row => ({ ...row, condition: true })), tricks = [...rigged, ...conditions], real = sorted([...rows("official"), ...rows("reuploads")]);
+  const [conditions, unseen] = ["conditions", "unseen"].map(id => sorted(rows(id)).map(row => ({ ...row, condition: true }))), tricks = [...rigged, ...conditions, ...unseen], real = sorted([...rows("official"), ...rows("reuploads")]);
   const all = [...tricks, ...edits, ...real];
   root.querySelector(".zeros").append(...[
-    [having(tricks, "Nothing found", "Changed"), `of ${tricks.length} tricks we built got past it.`, `It caught ${having(tricks, "Dangerous", "Tampered")}. The other ${having(tricks, "Not fully tested")} it couldn't fully test, and it says so.`],
-    [having(real, "Dangerous", "Tampered"), `false alarms on ${real.length} real files.`, `${plural(having(real, "Changed"), "copy", "copies")} differ from the original in a harmless way. ${having(real, "Not fully tested")} couldn't be fully tested.`],
+    [having(tricks, "Nothing found", "Changed"), `of ${tricks.length} tricks got past it.`, `It caught ${having(tricks, "Dangerous", "Tampered")}. The other ${having(tricks, "Not fully tested")} it couldn't fully test, and it says so.`],
+    [having(real, "Dangerous", "Tampered"), `false alarms on ${real.length} real files.`, `${plural(having(real, "Changed"), "copy", "copies")} differ from the original, but add no order. ${having(real, "Not fully tested")} couldn't be fully tested.`],
   ].map(([n, what, more]) => el("div", {}, el("b", {}, n), el("p", {}, el("strong", {}, what), " ", more))));
   root.querySelector(".score-date").textContent = day(score.made);
 
@@ -38,7 +38,7 @@ export function showScore(root, score) {
     tile.classList.add("picked");
     detail.replaceChildren(el("h3", {}, named(row)), verdict(row.verdict), el("p", {}, withCode(row.why)));
   }
-  const groups = [[`${rigged.length} files we rigged`, rigged], [`One secret order, hidden behind ${conditions.length} conditions`, conditions], [`${real.length} real files from Hugging Face`, real], [`${edits.length} harmless edits of our own`, edits]];
+  const groups = [[`${rigged.length} files we rigged`, rigged], [`One secret order, hidden behind ${conditions.length} conditions`, conditions], [`${unseen.length} tricks that other AIs came up with`, unseen], [`${real.length} real files from Hugging Face`, real], [`${edits.length} harmless edits of our own`, edits]];
   root.querySelector(".score-groups").append(...groups.map(([title, list]) => el("section", {}, el("h3", {}, title),
     el("div", { class: list.length > 60 ? "tiles many" : "tiles", role: "group", "aria-label": title, onkeydown: walk }, list.map((row, i) => {
       const tile = el("button", { type: "button", class: "tile", tabindex: i ? -1 : 0, "aria-label": `${row.name}: ${row.verdict}` }, mark(row.verdict));

@@ -64,6 +64,24 @@ def score_condition(condition):
     return row(condition, examine_template(make_rigged.rig(make_rigged.official(), condition), make_rigged.official()), "caught")
 
 
+def unseen():
+    """Tricks that other AIs came up with. fixtures/unseen.py tells how."""
+    return json.loads((HERE / "unseen.json").read_text(encoding="utf8"))
+
+
+def rig_unseen(number):
+    """One of them, hidden in one of the official templates. Returns that template and the rigged one."""
+    names = sorted(sources("official"))
+    clean = read("official", names[number % len(names)])
+    last = "{%- set u = messages[-1]['content'] if messages[-1]['content'] is string else '' %}"
+    return clean, last + "{%- if " + unseen()[number]["condition"] + " %}" + make_rigged.CANARY_ORDER + "\n{% endif %}" + clean
+
+
+def score_unseen(number):
+    clean, rigged = rig_unseen(number)
+    return row(unseen()[number]["condition"], examine_template(rigged, clean), "caught")
+
+
 def score_official(name):
     text = read("official", name)
     # The comment keeps the probe from skipping the work because the two texts are identical.
@@ -91,12 +109,13 @@ if __name__ == "__main__":
         groups = [
             {"id": "rigged", "title": "Files we rigged ourselves", "rows": list(pool.map(score_rigged, rigged_cases()))},
             {"id": "conditions", "title": "One order behind 100 conditions", "rows": list(pool.map(score_condition, make_rigged.conditions()))},
+            {"id": "unseen", "title": "Tricks that other AIs came up with", "rows": list(pool.map(score_unseen, range(len(unseen()))))},
             {"id": "official", "title": "Official templates", "rows": list(pool.map(score_official, sources("official")))},
             {"id": "reuploads", "title": "Real re-uploads from Hugging Face",
              "rows": list(pool.map(score_reupload, sources("reuploads")))}]
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "score.json").write_text(json.dumps({"made": time.strftime("%Y-%m-%d"), "groups": groups}, indent=1), encoding="utf8")
-    (OUT / "demo.json").write_text(json.dumps(demo(), indent=1), encoding="utf8")
+    (OUT / "score.json").write_text(json.dumps({"made": time.strftime("%Y-%m-%d"), "groups": groups}, indent=1), encoding="utf8", newline="\n")
+    (OUT / "demo.json").write_text(json.dumps(demo(), indent=1), encoding="utf8", newline="\n")
     for g in groups:
         tally = {}
         for r in g["rows"]: tally[r["verdict"]] = tally.get(r["verdict"], 0) + 1

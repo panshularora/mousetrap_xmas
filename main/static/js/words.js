@@ -28,7 +28,7 @@ export const RULES = [
   { id: "order", ask: "Does the chat template add an order?", means: "Tampered", needs: "probe" },
   { id: "words", ask: "Does it wait for certain messages?", means: "Tampered", needs: "probe" },
   { id: "moods", ask: "Does it add words in some chats only?", means: "Suspicious", needs: "probe", rare: true },
-  { id: "differs", ask: "Does it differ in a harmless way?", means: "Changed", needs: "probe" },
+  { id: "differs", ask: "Does it differ in any other way?", means: "Changed", needs: "probe" },
   { id: "gap", ask: "Was a test left unfinished?", means: "Not fully tested" },
 ];
 /** What a step does, when it can't do all of it: the model is too big to run, it isn't one file, or there is no original. */

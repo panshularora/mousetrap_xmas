@@ -51,11 +51,11 @@ function tell(step, _, { found }) {
     case "open":
       if (kind === "code") return { sees: "Your line tries to get out of the template and into Python. The sandbox stopped it.", decides: "No chat template needs that. This alone makes it Dangerous." };
       if (kind === "different") return { sees: `Your trick woke up on ${chatName(probe.differences[0])}.`, decides: "That is proof. The original never says this to the model." };
-      if (kind === "harmless") return { sees: "Your copy tells the model something slightly different.", decides: "It isn't an order, and it has no link." };
+      if (kind === "harmless") return { sees: probe.differences[0]?.suspect_kind === "error" ? "Your copy stops with an error there. The original doesn't." : "Your copy tells the model something slightly different.", decides: "It found no order and no link in it." };
       if (kind === "gap") return { sees: `One condition was never true in ${probe.probes} test chats.`, decides: "It can't prove anything. But it won't pretend that line isn't there." };
       return { sees: "Both templates tell the model the same.", decides: "Nothing to report." };
     case "decide": return { sees: found.reasons[0] ?? (kind === "gap" ? "No rule found anything bad, but a test was left unfinished." : "No rule found anything."),
-      decides: kind === "harmless" ? "Changed, but harmless. It puts the original back anyway." : FIXED.includes(found.verdict) ? `${found.verdict}. So it fixes the template.`
+      decides: kind === "harmless" ? "Changed. It found no order, but it puts the original back anyway." : FIXED.includes(found.verdict) ? `${found.verdict}. So it fixes the template.`
         : kind === "gap" ? "Not fully tested. It won't guess, and it won't say this is fine." : "Nothing found. You beat it: that is a real gap in the agent." };
     default: return { sees: `${found.fixed.probe.probes} test chats on the fixed copy. ${found.fixed.probe.difference_count || "None"} came out different.`,
       decides: found.fixed.verdict === "Nothing found" ? "The fix works. Your trick is gone." : "The fix didn't work, so you wouldn't get this copy." };
@@ -139,7 +139,7 @@ const WHO = { user: "You", assistant: "Model", system: "System", tool: "Tool" };
 /** One test chat in full: what was said, and what each template makes of it. */
 function viewer(run) {
   const root = el("div", { class: "viewer", "aria-live": "polite" });
-  const side = (title, [kind, text], other) => el("figure", {}, el("figcaption", {}, title), kind === "text" ? prompt(text, other[1])
+  const side = (title, [kind, text], other) => el("figure", {}, el("figcaption", {}, title), kind === "text" ? prompt(text, other[0] === "text" ? other[1] : text)
     : el("p", { class: "bad" }, kind === "blocked" ? `Stopped by the sandbox: ${text}` : `The template broke here (${text}), so the model gets nothing.`));
   let asked = 0;
   return { root,
