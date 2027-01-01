@@ -109,8 +109,9 @@ Then open http://localhost:8420, or [the live page](https://mousetrap-main-car66
   the agent's own Python in your browser, so nothing you type is sent anywhere
 - type a message and see what a rigged chat template secretly adds to it
 - **follow a repo check** from the setup file to the finished issue
-- **test a model of your choice:** paste a link from Hugging Face or GitHub. Or start a live run on a demo model. On your own
-  computer that needs the demo models in `models/`, and `llama-server`
+- **test a model of your choice:** paste a link from Hugging Face or GitHub. This only works on the live page, because your
+  own computer has no sealed room for a stranger's model
+- **start a live run** on a demo model. On your own computer that needs the demo models in `models/`, and `llama-server`
 
 Your own page is at http://localhost:8421. There you name a repo, read the draft of the issue, and say yes or no. Or you
 paste a link to one model on Hugging Face, and get a report and a fixed copy. On Fly, that page asks for your sign-in.
