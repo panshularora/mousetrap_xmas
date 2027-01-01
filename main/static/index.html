@@ -118,11 +118,12 @@
     <h2>See the agent work</h2>
     <p class="intro">It takes seven steps, all on its own. At every step you see what it does, what it sees and what it decides. Click any step to look closer.</p>
     <form class="paste">
-      <label class="label" for="model-link">Test any model from Hugging Face</label>
-      <div><input id="model-link" name="link" maxlength="400" placeholder="Paste a link, or a name like unsloth/Qwen3-0.6B-GGUF" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-        <button class="button" type="submit">Test it now</button></div>
-      <p class="aside">This is a real test, on a new computer made just for this model. It takes one to three minutes. Of a model over 1 GB it tests the chat template, but doesn't run the model. Three live tests a day for each visitor.</p>
+      <label class="label" for="model-link">Try it with any model or any repo</label>
+      <div><input id="model-link" name="link" maxlength="400" placeholder="Paste a link from Hugging Face or GitHub" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button class="button" type="submit">Go</button></div>
+      <p class="aside">A model gets a real test, on a new computer made just for it. That takes one to three minutes. A model over 1 GB isn't run, only its chat template is tested. For a repo, the agent shows which models it uses, and you pick one. Three live tests a day for each visitor.</p>
       <p class="paste-answer" role="status"></p>
+      <div class="uses" hidden></div>
     </form>
     <p class="or">Or watch a test it has done already</p>
     <div class="choices" role="group" aria-label="Choose a model"></div>

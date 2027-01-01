@@ -157,6 +157,7 @@ def paste(live, monkeypatch):
     monkeypatch.setattr(app, "card", lambda repo: {})
     monkeypatch.setattr(app, "find_original", lambda info: None)
     monkeypatch.setattr(app, "test_file", lambda model, original, on_event, visitor: on_event({"t": 0, "step": "fetch", "state": "start", "data": {"visitor": visitor}}))
+    monkeypatch.setattr(app, "look_at", lambda repo: {"repo": repo, "models": [], "engines": []})
     return lambda link, **headers: (client.post("/api/paste", json={"link": link}, headers={"fly-client-ip": "203.0.113.7", **headers}), looked)
 
 
@@ -168,11 +169,31 @@ def test_a_visitor_can_paste_any_model(paste):
 
 
 @pytest.mark.parametrize("link, said", [
-    ("https://github.com/me/app", "GitHub repo"), ("https://example.com/a/b", "huggingface.co"), ("what?", "huggingface.co"), ("../../etc/passwd", "huggingface.co"),
+    ("https://github.com/me", "github.com"), ("https://github.com.evil.test/a/b", "github.com"), ("https://example.com/a/b", "huggingface.co"), ("what?", "huggingface.co"), ("../../etc/passwd", "huggingface.co"),
     ("https://huggingface.co/datasets/a/b", "huggingface.co"), ("http://localhost:8081/api/state", "huggingface.co"), ("https://huggingface.co.evil.test/a/b", "huggingface.co")])
 def test_only_the_name_of_a_model_gets_through(paste, link, said):
     answer, looked = paste(link)
     assert answer.status_code == 400 and said in answer.json()["detail"] and not looked
+
+
+def test_a_visitor_can_paste_a_repo_and_gets_a_list(paste, monkeypatch):
+    """Reading a repo starts no test and uses up no live run, but it has a limit of its own."""
+    answer, looked = paste("https://github.com/me/app/tree/main")
+    assert answer.json() == {"uses": {"repo": "me/app", "models": [], "engines": []}} and not looked and app.LIVE.thread is None
+    monkeypatch.setattr(store, "LOOKS", (2, 300))
+    assert paste("https://github.com/me/app")[0].status_code == 200
+    refused = paste("https://github.com/me/app")[0]
+    assert refused.status_code == 429 and "2 repos for today" in refused.json()["detail"] and not app.LOOKUP.locked()
+    assert paste("a/b-GGUF")[0].status_code == 200                                                # models still work
+
+
+def test_a_name_alone_is_a_model_first_and_then_a_repo(paste, monkeypatch):
+    monkeypatch.setattr(app, "pin", lambda link: {"why": "Hugging Face doesn't show this model (401)."})
+    assert paste("me/app")[0].json()["uses"]["repo"] == "me/app"
+    def gone(repo): raise app.github.Refused("GitHub can't find it.")
+    monkeypatch.setattr(app, "look_at", gone)
+    assert "Neither Hugging Face nor GitHub knows a public me/app" in paste("me/app")[0].json()["detail"]
+    assert "doesn't show this model" in paste("https://huggingface.co/me/app")[0].json()["detail"] and not app.LOOKUP.locked()
 
 
 def test_pasting_is_limited_and_only_works_from_the_page_on_fly(paste, monkeypatch):

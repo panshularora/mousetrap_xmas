@@ -3,9 +3,10 @@
     python main/app.py --port 8420        then open http://localhost:8420
 
 It shows saved runs, the latest check of the repo this agent looks after, and lets a visitor start a
-live run: on one of our two demo models, or on any model from Hugging Face. Of what a visitor types,
-only the name of such a model gets through. The two "try it yourself" parts of the page run in their
-own browser. The owner's page (owner.py) is served on the next port up.
+live run: on one of our two demo models, or on any model from Hugging Face. A visitor can also name a
+public repo on GitHub and see which models it uses. Of what they type, only such a name gets through.
+The two "try it yourself" parts of the page run in their own browser. The owner's page (owner.py) is
+served on the next port up.
 """
 import argparse
 import json
@@ -22,13 +23,14 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import github
 import store
 from agent import check_model
 from huggingface import CantTest, card, find_original, original_template
 from live import LIVE, sorry
 from owner import WATCHED, owner
 from room import pick
-from watch import pasted_model, pin, test_file, tested_before
+from watch import look_at, pasted_model, pin, test_file, tested_before
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -121,10 +123,10 @@ def only_from_this_page(request):
     if request.headers.get("sec-fetch-site", "same-origin") != "same-origin": raise HTTPException(403, "start it from the page")
 
 
-def count_run(request):
-    """One more live run today, or a refusal."""
+def count_run(request, allow=None):
+    """One more live run today, or one more repo. Or a refusal."""
     address = request.headers.get("fly-client-ip") if WHERE == "sprite" else None
-    refusal = store.allow_live_run(address or request.client.host)
+    refusal = (allow or store.allow_live_run)(address or request.client.host)
     if refusal: raise HTTPException(429, refusal)
 
 
@@ -144,19 +146,32 @@ PASTED = "a pasted model"
 LOOKUP = threading.Lock()                  # one at a time, so nobody can keep this small server busy by pasting
 
 
+def repo_uses(repo, request):
+    count_run(request, store.allow_look)
+    try: return {"uses": look_at(repo)}
+    except github.Refused as e: raise HTTPException(400, str(e)) from None
+
+
 @app.post("/api/paste")
 def paste(link: Annotated[str, Body(embed=True, max_length=400)], request: Request):
     """Test any model from Hugging Face, live. What comes in is a name and nothing else, and the file goes straight into
-    the sealed room. A file that was tested before isn't tested again: the visitor sees that run."""
+    the sealed room. A file that was tested before isn't tested again: the visitor sees that run. For a repo on GitHub,
+    the answer is a list of the models it uses."""
     only_from_this_page(request)
     if WHERE != "sprite": raise HTTPException(409, "On a laptop there is no sealed room, so the page doesn't take strange models here.")
-    if re.search(r"github\.com", link, re.I): raise HTTPException(400, "That is a GitHub repo. Here you can test one model. A repo is something the owner of this agent can name.")
-    wanted = pasted_model(link, any_name=True)
-    if not wanted: raise HTTPException(400, "I need a link to one model on huggingface.co, or its name, such as unsloth/Qwen3-0.6B-GGUF.")
-    if not LOOKUP.acquire(timeout=5): raise HTTPException(429, "Somebody else just pasted a model. Try again in a few seconds.")
+    repo, wanted = github.named(link), pasted_model(link, any_name=True)
+    if not repo and not wanted: raise HTTPException(400, "I need a link to a model on huggingface.co or to a repo on github.com, or a name such as unsloth/Qwen3-0.6B-GGUF.")
+    if not LOOKUP.acquire(timeout=8): raise HTTPException(429, "Somebody else just pasted something. Try again in a few seconds.")
     try:
+        if repo: return repo_uses(repo, request)
         model = pin(wanted)
-        if "why" in model: raise HTTPException(400, model["why"])
+        if "why" in model:
+            if github.REPO.fullmatch(link.strip()) and "doesn't show this model" in model["why"]:          # a name alone can also be a repo
+                try: return repo_uses(link.strip(), request)
+                except HTTPException as e:
+                    if e.status_code != 400: raise
+                raise HTTPException(400, f"Neither Hugging Face nor GitHub knows a public {link.strip()}. Check the spelling.")
+            raise HTTPException(400, model["why"])
         original = find_original(card(model["repo"]))
     except CantTest as e: raise HTTPException(400, str(e)) from None
     finally: LOOKUP.release()

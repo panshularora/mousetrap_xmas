@@ -11,6 +11,7 @@ import { RUN } from "./scenes.js";
 import { showScore } from "./score.js";
 import { goLive, order, scrollToStage, Stage } from "./stage.js";
 import { el, whenSeen } from "./motion.js";
+import { showUses } from "./uses.js";
 import { day, does, place as placeOf, ranOn, result, STEPS, tell, tone } from "./words.js";
 
 const $ = selector => document.querySelector(selector);
@@ -44,7 +45,7 @@ async function startStage(root) {
     live.title = live.disabled ? "This one only has a recorded run here." : "";
     try {
       const run = await get(`/api/runs/${id}`);
-      if (chosen === id) stage.open(run);          // unless another one was picked meanwhile
+      if (chosen === id) stage.open({ ...run, record: `/api/runs/${id}/full` });          // unless another one was picked meanwhile
     } catch { problem.textContent = "That run didn't load. Reload the page to try again."; }
   }
   choices.append(...runs.map(run => el("button", { type: "button", class: "choice", "data-run": run.id, "aria-pressed": "false", onclick: () => choose(run.id) },
@@ -58,18 +59,26 @@ async function startStage(root) {
     live.disabled = false;
   });
 
-  // Any model from Hugging Face: a live run, or the saved one if somebody tested this exact file before.
-  const form = root.querySelector(".paste"), send = form.querySelector("button"), answer = form.querySelector(".paste-answer");
+  // Any model from Hugging Face: a live run, or the saved one if somebody tested this exact file before. Any repo from GitHub: a list of its models.
+  const form = root.querySelector(".paste"), send = form.querySelector("button"), answer = form.querySelector(".paste-answer"), uses = form.querySelector(".uses");
   const say = (text, busy = false) => { answer.textContent = text; answer.classList.toggle("busy", busy); };
   form.querySelectorAll("input, button").forEach(node => { node.disabled = !about.paste; });
   if (!about.paste) say("This works on the live page on Fly.io, where there is a sealed room for strange models.", true);
   form.addEventListener("submit", async e => {
     e.preventDefault();
     send.disabled = true;
-    say("Looking it up on Hugging Face…", true);
+    uses.hidden ||= e.submitter !== null;            // the list stays while somebody picks from it
+    say(/github\.com/i.test(form.link.value) ? "Reading the repo…" : "Looking it up…", true);
     try {
       const found = await order("/api/paste", { link: form.link.value }), run = { ...found, pasted: true, onFly };
-      if (found.known) stage.open({ ...run, ...await get(`/api/pasted/${found.known}`) }); else goLive(stage, found, run);
+      if (found.uses) {
+        say("");
+        showUses(uses, found.uses, link => { form.link.value = link; form.requestSubmit(); });
+        send.disabled = false;
+        return;
+      }
+      const record = `/api/pasted/${found.known}`;
+      if (found.known) stage.open({ ...run, ...await get(record), record }); else goLive(stage, found, run);
       say("");
       chosen = null;
       live.disabled = true;
@@ -93,7 +102,8 @@ async function startStage(root) {
     chosen = null;
     live.disabled = true;
     choices.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", false));
-    stage.open(await get(`/api/repo/${id}`));
+    const record = `/api/repo/${id}`;
+    stage.open({ ...await get(record), record });
     show();
   });
   for (const link of document.querySelectorAll(".to-stage")) link.addEventListener("click", e => { e.preventDefault(); show(); });

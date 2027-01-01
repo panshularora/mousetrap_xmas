@@ -10,12 +10,14 @@
 5. Write one issue with the evidence. This is only a draft: posting it takes a yes from the owner.
 """
 import argparse
+import functools
 import hashlib
 import re
 import tempfile
 import time
 import urllib.error
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -33,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_MODELS = 4             # in one check
 MAX_ENGINES = 4
 LOOKED_UP = 30             # names we ask Hugging Face about, in one check
+SHOWN = 12                 # models a visitor gets to see, of the repo they named
 LITTLE_KNOWN = 1000        # an original with fewer downloads a month proves little
 
 NAME, END = r"([A-Za-z0-9][\w.-]*/[\w.-]*\w)", r"(?![\w/-]|\.\w)"
@@ -405,6 +408,29 @@ def check_repo(repo, on_event=lambda event: None, room=None):
     heard("write", "done", title=issue and issue[0], body=issue and issue[1])
     return {"repo": repo, "commit": found["commit"], "public": found["public"], "tested": tested, "engines": engines, "left": left[:40],
             "issue": issue and {"title": issue[0], "body": issue[1]}, "seconds": round(events[-1]["t"]), "events": events}
+
+
+@functools.lru_cache(maxsize=50)
+def known_problems(engine, version, hour):
+    """`problems`, asked once an hour at most."""
+    return problems(engine, version)
+
+
+def look_at(repo):
+    """What a public repo uses, for a visitor of the page. Nothing is tested yet: they pick what to test."""
+    found = github.setup_files(repo, visitor=True)
+    links, engines = find_models(found["files"]), find_engines({path: text for path, text in found["files"].items() if github.SETUP.search(path)})[:MAX_ENGINES]
+    with ThreadPoolExecutor(6) as pool: pinned = list(pool.map(pin, links[:2 * SHOWN]))
+    models = {}
+    for m in pinned:                                            # two names for the same file count once, and a name nobody knows isn't a model
+        if not m.get("why") or not m["rank"]: models.setdefault((m["repo"].lower(), m.get("file") or m["want"]), m)["at"][:] = m["at"][:3]
+    for e in engines:
+        try: e["problems"], _ = known_problems(e["engine"], e["version"], int(time.time() // 3600))
+        except (github.Refused, OSError): e["problems"] = None
+    return {"repo": repo, "commit": found["commit"], "read": found["read"], "cut": found["cut"], "more": max(0, len(models) - SHOWN) + len(links[2 * SHOWN:]),
+            "models": [{k: m.get(k) for k in ("repo", "file", "total", "part", "why", "at")} for m in list(models.values())[:SHOWN]],
+            "engines": [{**{k: e[k] for k in ("engine", "version")}, "at": e["at"][:3], "project": ENGINES[e["engine"]][0],
+                         "problems": e["problems"] and [p["severity"] for p in e["problems"]]} for e in engines]}
 
 
 def quote_lines(files, found):

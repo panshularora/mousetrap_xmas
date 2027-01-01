@@ -364,12 +364,12 @@ def test_the_connector_is_used_and_no_key_is_sent(gateway):
 
 
 def test_a_repo_that_cannot_be_found_is_explained(gateway, monkeypatch):
-    real = github.call
-    monkeypatch.setattr(github, "call", lambda path, *rest: real(path + "/issues/9", *rest))         # the stand-in answers 404 there
-    with pytest.raises(github.Refused, match="can't find me/app.*the connector may read"): github.setup_files("me/app")
-    monkeypatch.setattr(github, "connector", lambda: None)
-    monkeypatch.setattr(github, "PUBLIC", connectors.GATEWAY.removesuffix("/list"))
-    with pytest.raises(github.Refused, match="can't find me/app.*is public"): github.setup_files("me/app")
+    def nothing(request, timeout): raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO())
+    monkeypatch.setattr(github, "opens", lambda path: False)
+    monkeypatch.setattr(github, "connector", lambda: "http://gateway")
+    monkeypatch.setattr(urllib.request, "urlopen", nothing)
+    with pytest.raises(github.Refused, match="can't find me/app.*the connector has to be allowed.*paste its link"): github.setup_files("me/app")
+    with pytest.raises(github.Refused, match="can't find me/app.*repo is public. If you meant a model"): github.setup_files("me/app", visitor=True)
 
 
 def test_a_repo_the_connector_may_not_open_can_be_read_but_not_written(gateway, monkeypatch):
@@ -387,7 +387,7 @@ def test_a_repo_the_connector_may_not_open_can_be_read_but_not_written(gateway, 
 def packed(files):
     """What GitHub sends when someone downloads a whole repo."""
     out = io.BytesIO()
-    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+    with tarfile.open(fileobj=out, mode="w:gz", format=tarfile.PAX_FORMAT, pax_headers={"comment": "c" * 40}) as tar:
         for name, text in files.items():
             item = tarfile.TarInfo(f"me-app-abc/{name}")
             item.size = len(text)
@@ -402,13 +402,48 @@ def test_a_public_repo_is_read_in_one_go(monkeypatch, tmp_path):
     """Setup files first, then the code that names a model. No tests, no documents, nothing huge, and nothing on the disk."""
     files = {"src/app.py": "REPO = 'a/B-GGUF'", "src/other.py": "print(1)", "README.md": "a/C-GGUF", "tests/test_app.py": "a/D-GGUF", "web/app.test.ts": "a/E-GGUF",
              "deploy/run.sh": "echo", "compose.yaml": "x", "data.json": "gguf" * 60_000, "../../evil.sh": "llama-server -hf a/F-GGUF"}
-    monkeypatch.setattr(github, "call", lambda path: {"default_branch": "main", "private": False, "sha": "c" * 40})
     monkeypatch.setattr(github, "opens", lambda path: False)
     monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: io.BytesIO(packed(files)))
     monkeypatch.chdir(tmp_path)
     found = github.setup_files("me/app")
-    assert list(found["files"]) == ["compose.yaml", "deploy/run.sh", "../../evil.sh", "src/app.py"] and found["read"] == 5 and not found["cut"]
+    assert list(found["files"]) == ["compose.yaml", "deploy/run.sh", "../../evil.sh", "src/app.py"] and found["read"] == 5 and not found["cut"] and found["commit"] == "c" * 40 and found["public"]
     assert not list(tmp_path.iterdir())
+
+
+def test_a_visitor_never_reads_through_the_connector(monkeypatch):
+    """Our connector may open the owner's repo, maybe a private one. Whoever visits the page only gets what anyone can download."""
+    monkeypatch.setattr(github, "send", lambda *a, **k: pytest.fail("a visitor's repo went through the GitHub API"))
+    monkeypatch.setattr(github, "call", lambda *a, **k: pytest.fail("a visitor's repo went through the connector"))
+    asked = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: asked.append(request) or io.BytesIO(packed({"run.sh": "x"})))
+    assert github.setup_files("me/app", visitor=True)["connector"] is False
+    assert [r.full_url for r in asked] == ["https://codeload.github.com/me/app/tar.gz/HEAD"] and "Authorization" not in asked[0].headers
+    monkeypatch.setattr(github, "VISITOR", (0, 20))
+    assert github.setup_files("me/app", visitor=True)["cut"]                                     # a huge repo is not read to its end
+
+
+@pytest.mark.parametrize("text, repo", [("https://github.com/me/app", "me/app"), ("github.com/me/app.git", "me/app"), ("http://www.github.com/me/my.app/tree/main/x", "me/my.app"), ("git@github.com:me/app.git", "me/app"),
+                                        (" https://github.com/me/app/blob/main/a.yml#L3 ", "me/app"), ("https://github.com/me/app?tab=readme", "me/app"), ("https://github.com/me", None), ("me/app", None),
+                                        ("https://github.com.evil.invalid/me/app", None), ("https://evil.invalid/github.com/me/app", None), ("https://huggingface.co/a/b", None)])
+def test_a_link_to_github_names_one_repo(text, repo): assert github.named(text) == repo
+
+
+def test_what_a_repo_uses(monkeypatch):
+    """A visitor gets a list to choose from. A name that only looks like a model isn't on it, one that is missing says why."""
+    files = {"compose.yaml": COMPOSE, "src/app.py": "A = 'a/Small-GGUF'\nB = 'not/real-gguf'\nC = from_pretrained('a/Plain')", "b.sh": "llama-server -hf gone/Model-GGUF\nllama-server -hf a/Small-GGUF"}
+    monkeypatch.setattr(github, "setup_files", lambda repo, visitor: {"commit": "a" * 40, "public": True, "files": files, "read": 9, "cut": False, "connector": False})
+    def pin(link): return {**link, "why": "Hugging Face doesn't show this model (404)."} if link["repo"] in ("not/real-gguf", "gone/Model-GGUF") else {**link, "file": "m.gguf", "total": 5, "part": None}
+    monkeypatch.setattr(watch, "pin", pin)
+    monkeypatch.setattr(watch, "problems", lambda engine, version: ([{"severity": "high"}, {"severity": "low"}], 0))
+    watch.known_problems.cache_clear()
+    found = watch.look_at("me/app")
+    names = [m["repo"] for m in found["models"]]
+    assert {"a/Small-GGUF", "a/Plain", "gone/Model-GGUF"} <= set(names) and "not/real-gguf" not in names and len(names) == len(set(names)) and found["more"] == 0
+    assert next(m for m in found["models"] if m["repo"] == "gone/Model-GGUF")["why"] and len(next(m for m in found["models"] if m["repo"] == "a/Small-GGUF")["at"]) == 2
+    assert found["engines"] and found["engines"][0]["problems"] == ["high", "low"]
+    monkeypatch.setattr(watch, "problems", lambda engine, version: (_ for _ in ()).throw(github.Refused("busy")))
+    watch.known_problems.cache_clear()
+    assert watch.look_at("me/app")["engines"][0]["problems"] is None
 
 
 def test_through_the_connector_each_file_is_a_call(monkeypatch):
@@ -429,7 +464,8 @@ def test_without_a_connector_nothing_can_be_posted(monkeypatch):
     monkeypatch.setattr(connectors, "GATEWAY", "http://127.0.0.1:9/list")
     assert github.connector() is None
     with pytest.raises(github.Refused, match="no GitHub connector"): github.post_issue("me/app", "title", "body")
-    with pytest.raises(github.Refused): github.setup_files("me/app/../../user")
+    for name in ("me/app/../../user", "../app", "me/.."):
+        with pytest.raises(github.Refused, match="Expected a name"): github.setup_files(name)
 
 
 def test_a_pasted_model_gets_a_report_and_nothing_to_post(world):

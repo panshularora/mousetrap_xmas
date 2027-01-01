@@ -13,6 +13,7 @@ from pathlib import Path
 FILE = Path(os.environ.get("MOUSETRAP_DB", Path(__file__).resolve().parent.parent / "data" / "mousetrap.db"))
 PER_VISITOR = 3                                            # live runs a day
 PER_DAY = int(os.environ.get("MOUSETRAP_RUNS", 30))        # live runs a day, everyone together
+LOOKS = 20, 300                                            # the same for repos that are only read, not tested
 COPIES = 3                                                 # fixed models it keeps for its owner, each as big as a model
 
 TABLES = """
@@ -36,20 +37,26 @@ def now(): return time.strftime("%Y-%m-%d %H:%M:%S %z")
 
 # ---------------------------------------------------------------- visitors
 
-def allow_live_run(address):
-    """Count one live run. Returns why not, or None when it may start.
+def count_one(address, mine, everyone, what="", sorry=" The recorded runs always work."):
+    """Count one job. Returns why not, or None when it may start.
 
     The address itself is never stored, only a hash that changes every day.
     """
-    day = time.strftime("%Y-%m-%d")
-    visitor = hashlib.sha256(f"{day} {address}".encode()).hexdigest()[:16]
+    today = time.strftime("%Y-%m-%d")
+    day, visitor = today + what, hashlib.sha256(f"{today} {address}".encode()).hexdigest()[:16]
     with open_store() as db:
         total = db.execute("select count(*) from live where day = ?", (day,)).fetchone()[0]
-        mine = db.execute("select count(*) from live where day = ? and visitor = ?", (day, visitor)).fetchone()[0]
-        if mine >= PER_VISITOR: return f"You've used your {PER_VISITOR} live runs for today. The recorded runs always work."
-        if total >= PER_DAY: return "Today's live runs are used up. The recorded runs always work."
+        so_far = db.execute("select count(*) from live where day = ? and visitor = ?", (day, visitor)).fetchone()[0]
+        if so_far >= mine: return f"You've used your {mine} {'repos' if what else 'live runs'} for today.{sorry}"
+        if total >= everyone: return f"Today's {'repos' if what else 'live runs'} are used up.{sorry}"
         db.execute("insert into live values (?, ?)", (day, visitor))
     return None
+
+
+def allow_live_run(address): return count_one(address, PER_VISITOR, PER_DAY)
+
+
+def allow_look(address): return count_one(address, *LOOKS, what=" repos", sorry=" You can still paste a model.")
 
 
 # ---------------------------------------------------------------- models it has tested

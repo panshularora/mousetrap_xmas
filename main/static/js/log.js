@@ -17,8 +17,8 @@ export function startLog(root, stage) {
       feed = stage.feed;
       at = -1;
       list.replaceChildren();
-      whole.hidden = Boolean(stage.run.live);
-      whole.href = `/api/runs/${stage.run.id}/full`;
+      whole.hidden = !stage.run.record;            // a live run has none yet
+      whole.href = stage.run.record ?? "#watch";
     }
     const fresh = feed.events.slice(list.childElementCount).map(row);
     list.append(...fresh);

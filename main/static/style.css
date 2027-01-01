@@ -230,12 +230,17 @@ h1 { font-size: clamp(42px, 5.2vw, 72px); letter-spacing: -.035em; line-height: 
 
 .paste { display: grid; gap: 12px; margin-top: 44px; padding: 26px 28px; border-radius: var(--big); background: var(--paper); box-shadow: var(--lift); }
 .paste .label { font: 600 22px/1.3 var(--display); letter-spacing: -.015em; color: var(--ink); }
-.paste > div { display: flex; gap: 10px; }
+.paste > div:not(.uses) { display: flex; gap: 10px; }
 .paste input { flex: 1; min-width: 0; min-height: 54px; padding: 6px 18px; border: 0; border-radius: var(--mid); background: var(--mist); box-shadow: inset 0 0 0 1.5px var(--line); text-overflow: ellipsis; }
 .paste input:disabled { color: var(--slate); }
 .paste-answer { color: var(--red); overflow-wrap: anywhere; }
 .paste-answer:empty { display: none; }
 .paste-answer.busy { color: var(--slate); }
+.uses { display: grid; gap: 12px; margin-top: 6px; }
+.uses ul { display: grid; }
+.uses li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 24px; padding: 13px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.uses li .aside { font-size: 16px; }
+.uses-end { grid-area: 1 / 2 / span 2; max-width: 420px; text-align: right; }
 .or { margin: 34px 0 14px; color: var(--slate); }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .lone { display: grid; gap: 22px; align-content: start; }
@@ -704,6 +709,8 @@ footer :focus-visible { outline-color: #fff; }
   .flow { justify-self: center; width: 26px; height: 26px; rotate: 90deg; }
   .paste { padding: 20px 18px; }
   .paste > div { flex-direction: column; }
+  .uses li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .uses-end { grid-area: auto; max-width: none; margin-top: 4px; text-align: left; }
   .choices { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .choice { min-height: 0; padding: 14px 18px; }
   /* One column: steps, words and buttons first, so they stay in place while the pictures below change height. */

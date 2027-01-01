@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -16,11 +17,14 @@ from urllib.parse import quote
 
 from connectors import address
 
-PUBLIC = "https://api.github.com"
+PUBLIC, PACKED = "https://api.github.com", "https://codeload.github.com"
 REPO = re.compile(r"[\w.-]{1,100}/[\w.-]{1,100}")
+LINK = re.compile(r"(?:https?://|git@)?(?:www\.)?github\.com[/:]([\w.-]{1,100})/([\w.-]{1,100}?)(?:\.git)?(?:[/?#].*)?", re.I)
 MAX_FILES = 80                         # through the connector, which opens one file at a time
 MAX_FILE = 200_000                     # a longer file is data, not something a person wrote
 MAX_REPO = 1_500_000_000               # unpacked. Of a bigger repo we read the start
+MAX_WAIT = 90                          # seconds for one repo. After that we go on with what is there
+VISITOR = (400_000_000, 20)            # the same two limits, when a visitor of the page names a repo
 # The files that say what a repo downloads and runs: its setup files, and then its code.
 SETUP = re.compile(r"(^|/)((docker-)?compose[\w.-]*\.ya?ml|[\w.-]*(?:Docker|Container)file[\w.-]*|Modelfile[\w.-]*|Makefile|Procfile|justfile"
                    r"|requirements[\w.-]*\.txt|pyproject\.toml|[\w.-]+\.(sh|ps1|bat|service|ya?ml)|[\w.-]*env\.(example|sample|template))$", re.I)
@@ -38,6 +42,12 @@ class Refused(Exception):
 def connector():
     """The address of our GitHub connector, or None where there isn't one."""
     return address("github")
+
+
+def named(text):
+    """The repo a link to GitHub means, also when it is a link to a file or a branch in it. None if it is no such link."""
+    hit = LINK.fullmatch(text.strip())
+    return hit and f"{hit.group(1)}/{hit.group(2)}"
 
 
 def send(base, path, body=None, method=None):
@@ -88,33 +98,46 @@ def one_by_one(repo, commit):
         return {f["path"]: base64.b64decode(blob).decode("utf8", "replace") for (_, f), blob in zip(chosen, blobs)}, len(chosen) > MAX_FILES
 
 
-def all_at_once(repo, commit):
-    """A public repo as one packed file, the way anyone can download it. It is read while it arrives: nothing is written to disk."""
-    texts = {}
-    request = urllib.request.Request(f"{PUBLIC}/repos/{repo}/tarball/{commit}", headers={"User-Agent": "model-test-run"})
+def telling(path, text): return bool(SETUP.search(path) or TELLING.search(text))
+
+
+def all_at_once(repo, most=MAX_REPO, wait=MAX_WAIT):
+    """A public repo as one packed file, the way anyone can download it. It is read while it arrives: nothing is written to
+    disk, and only the files that tell us something are kept. Also its commit, how many files were read, and if it was cut short."""
+    texts, read, until = {}, 0, time.monotonic() + wait
+    request = urllib.request.Request(f"{PACKED}/{repo}/tar.gz/HEAD", headers={"User-Agent": "model-test-run"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as r, tarfile.open(fileobj=r, mode="r|gz") as tar:
+        with urllib.request.urlopen(request, timeout=30) as r, tarfile.open(fileobj=r, mode="r|gz") as tar:
             for item in tar:
-                if item.offset > MAX_REPO: return texts, True
+                if cut := item.offset > most or time.monotonic() > until: break
                 path = item.name.partition("/")[2]
-                if item.isfile() and order(path, item.size): texts[path] = tar.extractfile(item).read().decode("utf8", "replace")
-    except (urllib.error.URLError, tarfile.TarError, OSError) as e: raise Refused(f"GitHub stopped while I was reading {repo} ({type(e).__name__}). Try again.") from None
-    return texts, False
+                if item.isfile() and order(path, item.size):
+                    text, read = tar.extractfile(item).read().decode("utf8", "replace"), read + 1
+                    if telling(path, text): texts[path] = text
+            return tar.pax_headers.get("comment"), texts, read, cut
+    except (urllib.error.URLError, tarfile.TarError, OSError) as e:
+        if getattr(e, "code", None) == 404: raise Refused(f"GitHub can't find {repo}. Check the spelling, and that the repo is public.") from None
+        raise Refused(f"GitHub stopped while I was reading {repo} ({type(e).__name__}). Try again.") from None
 
 
-def setup_files(repo):
+def setup_files(repo, visitor=False):
     """What a repo says about the models it uses: its setup files, and the code that names a model. Also the exact commit,
-    how many files were read, whether that was all of them, and whether our connector opened the door."""
-    if not REPO.fullmatch(repo): raise Refused("Expected a name like owner/repo.")
-    try: info = call(f"/repos/{repo}")
-    except Refused as e:
-        if "GitHub said 404" not in str(e): raise
-        why = "and that the connector may read this repo" if connector() else "and that the repo is public. Without a connector I can't read a private one"
-        raise Refused(f"GitHub can't find {repo}. Check the spelling, {why}. If you meant a model, paste its link from huggingface.co.") from None
-    commit, ours = call(f"/repos/{repo}/commits/{quote(info['default_branch'], safe='')}")["sha"], opens(f"/repos/{repo}")
-    texts, cut = (one_by_one if ours or info["private"] else all_at_once)(repo, commit)
-    telling = sorted((path for path, text in texts.items() if SETUP.search(path) or TELLING.search(text)), key=lambda path: order(path, 0))
-    return {"commit": commit, "public": not info["private"], "files": {path: texts[path] for path in telling}, "read": len(texts), "cut": cut, "connector": ours}
+    how many files were read, whether that was all of them, and whether our connector opened the door. It never does for a visitor
+    of the page: they get to see what anyone can see."""
+    if not REPO.fullmatch(repo) or ".." in repo: raise Refused("Expected a name like owner/repo.")
+    ours = not visitor and opens(f"/repos/{repo}")
+    if ours:
+        info = call(f"/repos/{repo}")
+        commit = call(f"/repos/{repo}/commits/{quote(info['default_branch'], safe='')}")["sha"]
+        texts, cut = one_by_one(repo, commit)
+        public, read, texts = not info["private"], len(texts), {path: text for path, text in texts.items() if telling(path, text)}
+    else:
+        try: commit, texts, read, cut = all_at_once(repo, *(VISITOR if visitor else ()))
+        except Refused as e:
+            hint = " If it is private, the connector has to be allowed to read it." * (not visitor and connector() is not None)
+            raise Refused(f"{e}{hint} If you meant a model, paste its link from huggingface.co." if "can't find" in str(e) else str(e)) from None
+        public = True
+    return {"commit": commit, "public": public, "files": {path: texts[path] for path in sorted(texts, key=lambda path: order(path, 0))}, "read": read, "cut": cut, "connector": ours}
 
 
 def security_notices(repo):

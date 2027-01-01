@@ -159,7 +159,7 @@ door: files go in, one of two scripts runs, a report comes out. It takes one mod
 in, the agent makes sure that the room is new and that nothing outside can be reached from it.
 
 `main/github.py` talks to GitHub through Fly's connector and has no place to put a key. `main/app.py` serves the public page,
-where nothing a visitor types reaches the server. `main/owner.py` serves yours, on an address only you can open.
+where a visitor can name a model on Hugging Face and nothing else. `main/owner.py` serves yours, on an address only you can open.
 
 The page plays the runs saved in `runs/`. If only the rules in `main/verdict.py` change, `fixtures/reapply_rules.py`
 applies them to the saved evidence. If a test itself changes, the runs have to be recorded again.
