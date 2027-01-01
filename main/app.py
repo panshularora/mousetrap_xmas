@@ -2,30 +2,33 @@
 
     python main/app.py --port 8420        then open http://localhost:8420
 
-It shows saved runs, the latest check of the repo this agent looks after, and lets a visitor start
-one live run on a model from a short fixed list. Nothing a visitor types reaches this server: the two
-"try it yourself" parts of the page run in their own browser. The owner's page (owner.py) is served
-on the next port up.
+It shows saved runs, the latest check of the repo this agent looks after, and lets a visitor start a
+live run: on one of our two demo models, or on any model from Hugging Face. Of what a visitor types,
+only the name of such a model gets through. The two "try it yourself" parts of the page run in their
+own browser. The owner's page (owner.py) is served on the next port up.
 """
 import argparse
 import json
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
+from typing import Annotated
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import store
 from agent import check_model
-from huggingface import original_template
-from live import LIVE
+from huggingface import CantTest, card, find_original, original_template
+from live import LIVE, sorry
 from owner import WATCHED, owner
 from room import pick
+from watch import pasted_model, pin, test_file, tested_before
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -78,7 +81,7 @@ def can_run(name):
 
 @app.get("/api/about")
 def about():
-    return {"where": WHERE, "live_models": [name for name in LIVE_MODELS if can_run(name)]}
+    return {"where": WHERE, "live_models": [name for name in LIVE_MODELS if can_run(name)], "paste": WHERE == "sprite"}
 
 
 @app.get("/api/runs")
@@ -111,23 +114,73 @@ def run_live(model, on_event):
         check_model(MODELS / LIVE_MODELS[model], original, on_event, out=d, keep=False)      # a visitor's demo needs no copy
 
 
+BUSY = "The agent is busy with another job right now. Try again in a few minutes."
+
+
+def only_from_this_page(request):
+    if request.headers.get("sec-fetch-site", "same-origin") != "same-origin": raise HTTPException(403, "start it from the page")
+
+
+def count_run(request):
+    """One more live run today, or a refusal."""
+    address = request.headers.get("fly-client-ip") if WHERE == "sprite" else None
+    refusal = store.allow_live_run(address or request.client.host)
+    if refusal: raise HTTPException(429, refusal)
+
+
 @app.post("/api/live/{model}")
 def start_live(model: str, request: Request):
-    if request.headers.get("sec-fetch-site", "same-origin") != "same-origin": raise HTTPException(403, "start it from the page")
+    only_from_this_page(request)
     if not can_run(model): raise HTTPException(404, "no such model here")
     with LIVE.lock:
         if LIVE.running():
-            if LIVE.name not in LIVE_MODELS: raise HTTPException(409, "The agent is busy with another job right now. Try again in a few minutes.")
+            if LIVE.name not in LIVE_MODELS: raise HTTPException(409, BUSY)
             return {"id": LIVE.id, "model": LIVE.name, "joined": True}
-        address = request.headers.get("fly-client-ip") if WHERE == "sprite" else None
-        refusal = store.allow_live_run(address or request.client.host)
-        if refusal: raise HTTPException(429, refusal)
+        count_run(request)
         return {"id": LIVE.start(model, lambda on_event: run_live(model, on_event)), "model": model, "joined": False}
+
+
+PASTED = "a pasted model"
+LOOKUP = threading.Lock()                  # one at a time, so nobody can keep this small server busy by pasting
+
+
+@app.post("/api/paste")
+def paste(link: Annotated[str, Body(embed=True, max_length=400)], request: Request):
+    """Test any model from Hugging Face, live. What comes in is a name and nothing else, and the file goes straight into
+    the sealed room. A file that was tested before isn't tested again: the visitor sees that run."""
+    only_from_this_page(request)
+    if WHERE != "sprite": raise HTTPException(409, "On a laptop there is no sealed room, so the page doesn't take strange models here.")
+    if re.search(r"github\.com", link, re.I): raise HTTPException(400, "That is a GitHub repo. Here you can test one model. A repo is something the owner of this agent can name.")
+    wanted = pasted_model(link, any_name=True)
+    if not wanted: raise HTTPException(400, "I need a link to one model on huggingface.co, or its name, such as unsloth/Qwen3-0.6B-GGUF.")
+    if not LOOKUP.acquire(timeout=5): raise HTTPException(429, "Somebody else just pasted a model. Try again in a few seconds.")
+    try:
+        model = pin(wanted)
+        if "why" in model: raise HTTPException(400, model["why"])
+        original = find_original(card(model["repo"]))
+    except CantTest as e: raise HTTPException(400, str(e)) from None
+    finally: LOOKUP.release()
+    about = {"model": Path(model["file"]).name, "source": {k: model[k] for k in ("repo", "file", "total", "part")},
+             "original": original and original["name"], "commit": original and original.get("commit"), "compared": bool(original and original["template"])}
+    known = tested_before(model, original)
+    if known and known.get("visitor"): return {"known": known["id"], **about}
+    with LIVE.lock:
+        if LIVE.running(): raise HTTPException(409, BUSY)
+        count_run(request)
+        return {"id": LIVE.start(PASTED, lambda on_event: test_file(model, original, on_event, visitor=True), lambda e: str(e) if isinstance(e, CantTest) else sorry(e)), **about}
+
+
+@app.get("/api/pasted/{test_id}")
+def pasted(test_id: str):
+    """A run that some visitor started on a model they pasted, in the same form as a saved run."""
+    result = store.test_result(test_id)
+    if not result or not result.get("visitor"): raise HTTPException(404, "no such test")
+    return {"id": test_id, **{k: result.get(k) for k in ("model", "when", "machine", "original", "commit", "seconds", "events", "source")}}
 
 
 @app.get("/api/live/{run_id}")
 async def watch_live(run_id: str):
-    if LIVE.name not in LIVE_MODELS: raise HTTPException(404, "that run is gone")          # the owner's own work stays private
+    if LIVE.name not in (*LIVE_MODELS, PASTED): raise HTTPException(404, "that run is gone")          # the owner's own work stays private
     return LIVE.watch(run_id)
 
 

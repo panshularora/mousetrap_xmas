@@ -4,6 +4,7 @@ On Fly this is a service of its own with a private address. Fly asks for a sign-
 reaches this code. On a laptop it only listens on this computer.
 """
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -57,7 +58,8 @@ async def check(request: Request):
     only_from_this_page(request)
     what = str((await request.json()).get("repo", "")).strip()
     if model := pasted_model(what): return {"id": start(model["repo"], lambda on_event: check_link(model, on_event))}
-    repo = what.removeprefix("https://github.com/").strip("/")
+    repo = re.sub(r"^(https?://)?(www\.)?github\.com/|\.git$", "", "/".join(what.split("/")[:5]) if "github.com" in what else what).strip("/")
+    if "github.com" in what: repo = "/".join(repo.split("/")[:2])                # a link to a file or a branch still names its repo
     if not github.REPO.fullmatch(repo): raise HTTPException(400, "Expected a GitHub repo like owner/repo, or a link to a model on huggingface.co.")
     return {"id": start(repo, lambda on_event: check_and_remember(repo, on_event))}
 

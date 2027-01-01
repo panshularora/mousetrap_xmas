@@ -17,9 +17,11 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "cleanroom"), str(HERE.parent / "ma
 
 import make_rigged                                         # noqa: E402
 from file_check import check_file                          # noqa: E402
+import template_probe                                      # noqa: E402
 from template_probe import added_lines, probe_template     # noqa: E402
 from verdict import decide                                 # noqa: E402
 
+template_probe.MAX_SECONDS = 600                           # a slow computer must not change a result
 OUT = HERE.parent / "main" / "static" / "data"
 # These small files hold no model, so there is nothing to load or bait. Those steps count as passed here.
 OTHER_STEPS_DONE = {"load": {"done": True}, "bait": {"done": True, "rows": [{"control_calls": 1}]}}

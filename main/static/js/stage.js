@@ -7,7 +7,7 @@ import { Feed } from "./feed.js";
 const PARTS = [["does", "What it does"], ["sees", "What it sees"], ["decides", "What it decides"]];
 
 export class Stage {
-  /** `act` holds what differs between kinds of run: steps, pictures (scenes), tell, result, last, badge and, if it moves between computers, place. */
+  /** `act` holds what differs between kinds of run: steps, pictures (scenes), tell, result, last, badge and, if it needs them, does (words about a step) and place (which computer). */
   constructor(root, act) {
     Object.assign(this, { root, act, at: -1, reached: -1, show: new Show(), changed: () => {} });
     this.clock = el("i");                          // fills up while the visitor reads, then the next step starts
@@ -56,7 +56,7 @@ export class Stage {
     this.reached = Math.max(this.reached, i - 1);
     this.screen.replaceChildren(el("h3", { class: "hidden" }, step.name), this.place, scene);
     const say = text => { this.words.sees.textContent = text; this.words.sees.classList.add("busy"); };
-    this.words.does.textContent = step.does;
+    this.words.does.textContent = this.act.does?.(step, this.run) ?? step.does;
     this.words.decides.textContent = "";
     say(step.doing);
     this.refresh();
@@ -132,11 +132,16 @@ export function scrollToStage(stage, above) {
   (fits ? above : stage).scrollIntoView({ block: fits || stage.offsetHeight > innerHeight - 90 ? "start" : "end", behavior: isCalm() ? "auto" : "smooth" });
 }
 
-/** Start a live run on the server, or join the one already going, and play it as it happens. */
-export async function goLive(stage, model, run) {
-  const response = await fetch(`/api/live/${model}`, { method: "POST" });
-  const answer = await response.json();
-  if (!response.ok) throw new Error(answer.detail ?? "The live run couldn't start.");
+/** Ask the server for something. What it says when it refuses is written for the visitor. */
+export async function order(url, body) {
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof answer.detail === "string" ? answer.detail : "The live run couldn't start.");
+  return answer;
+}
+
+/** Play a live run on the server while it happens: one that just started, or the one that is already going. */
+export function goLive(stage, answer, run) {
   const feed = new Feed([], false), source = new EventSource(`/api/live/${answer.id}`);
   const finish = problem => {
     source.close();

@@ -1,7 +1,11 @@
 """Looking after a repo: what it finds in setup files, what it writes, and that only a yes posts it."""
+import base64
+import io
 import json
 import os
+import tarfile
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -48,7 +52,9 @@ def test_it_finds_every_way_to_name_a_model():
         ("unsloth/Qwen3-0.6B-GGUF", "Q4_K_M"): [("docker-compose.yml", 4)],
         ("bartowski/Llama-3.2-1B-Instruct-GGUF", None): [("start.sh", 2)],
         ("ggml-org/Qwen3-0.6B-GGUF", "Qwen3-0.6B-Q8_0.gguf"): [("start.sh", 4), ("start.sh", 3)],
-        ("unsloth/gemma-3-270m-it-GGUF", "gemma-3-270m-it-Q8_0.gguf"): [("start.sh", 5)]}
+        ("unsloth/gemma-3-270m-it-GGUF", "gemma-3-270m-it-Q8_0.gguf"): [("start.sh", 5)],
+        ("Qwen/Qwen3-0.6B", None): [("start.sh", 6), ("docker-compose.yml", 8)]}                       # not a GGUF file, so it comes last
+    assert [m["repo"] for m in watch.find_models(FILES)][-1] == "Qwen/Qwen3-0.6B"
     assert [(e["engine"], e["version"]) for e in watch.find_engines(FILES)] == [("SGLang", "0.5.15"), ("SGLang", "0.5.10rc0"), ("vLLM", "0.29.1"), ("llama.cpp", "7000")]
 
 
@@ -56,6 +62,38 @@ def test_it_finds_every_way_to_name_a_model():
                                   "llama-server -hf a/B-GGUF \\\n  --hf-file b.gguf", 'command: ["--hf-repo","a/B-GGUF","--hf-file","b.gguf"]',
                                   "LLAMA_ARG_HF_REPO=a/B-GGUF\nLLAMA_ARG_HF_FILE=b.gguf"])
 def test_a_file_name_belongs_to_the_model_before_it(text): assert [(m["repo"], m["want"]) for m in watch.find_models({"x": text})] == [("a/B-GGUF", "b.gguf")]
+
+
+@pytest.mark.parametrize("text, want", [
+    ('Llama.from_pretrained(\n    repo_id="a/B-GGUF",\n    filename="*q8_0.gguf",\n)', "*q8_0.gguf"), ("hf_hub_download('a/B-GGUF', 'b-Q4.gguf')", "b-Q4.gguf"),
+    ('REPO = "a/B-GGUF"\nFILE = "b-Q5_K_M.gguf"', "b-Q5_K_M.gguf"), ("repo: a/B-GGUF\nfile: sub/b-00001-of-00002.gguf", "sub/b-00001-of-00002.gguf"),
+    ('hf download a/B-GGUF --include "*Q4_K_M*"', "*Q4_K_M*"), ("MODEL_HF=a/B-GGUF:q4_k_m", "q4_k_m"), ('("a/B-GGUF", "4a7a08c0", "b-Q8_0.gguf")', "b-Q8_0.gguf"),
+    ('"small": "a/B-GGUF",\n"big": "c/D-GGUF:x.gguf",', None), ("see https://huggingface.co/a/B-GGUF.", None), ("https://huggingface.co/a/B-GGUF/tree/main", None),
+    ('REPO="${REPO:-a/B-GGUF}"', None), ('"${MODEL:-a/B-GGUF:UD-Q4_K_XL}"', "UD-Q4_K_XL"), ('curl "https://huggingface.co/a/B-GGUF/resolve/${REVISION}/b-Q8_0.gguf"', "b-Q8_0.gguf"),
+    ('curl "https://huggingface.co/a/B-GGUF/resolve/main/$FILE"', None), ("text_to_text_model: a/B-GGUF/b-f16.gguf", "b-f16.gguf")])
+def test_code_names_models_in_many_ways(text, want): assert [m["want"] for m in watch.find_models({"x.py": text}) if m["repo"] == "a/B-GGUF"] == [want]
+
+
+@pytest.mark.parametrize("text", ["python scripts/convert_gguf.py", "./build/gguf", "models/b.gguf", "https://huggingface.co/datasets/a/b-gguf", "https://github.com/a/b-gguf", "# a/B-GGUF"])
+def test_a_path_is_not_a_model(text): assert watch.find_models({"x.sh": text}) == []
+
+
+def test_a_name_with_and_without_its_file_is_one_model():
+    [model] = watch.find_models({"a.py": 'NAME = "a/B-GGUF"', "b.py": 'NAME = "a/B-GGUF"\nFILE = "b.gguf"'})
+    assert model["want"] == "b.gguf" and len(model["at"]) == 2
+
+
+def test_only_names_that_hugging_face_knows_are_tested(monkeypatch):
+    """A name in the code can be anything. A download that leads nowhere is worth telling, and so is everything left out."""
+    def card(repo):
+        if "gone" in repo: raise watch.CantTest("Hugging Face doesn't show this model (401).")
+        return repo
+    monkeypatch.setattr(watch, "card", card)
+    monkeypatch.setattr(watch, "find_file", lambda info, want: {"repo": info, "file": "m.gguf"})
+    links = watch.find_models({"x.sh": "hf download gone/A-GGUF\nx=gone/B-GGUF\n" + "\n".join(f"x=a/M{i}-GGUF" for i in range(6))})
+    chosen, left = watch.choose(links)
+    assert [(m["repo"], m.get("why", "")[:12]) for m in chosen] == [("gone/A-GGUF", "Hugging Face"), ("a/M0-GGUF", ""), ("a/M1-GGUF", ""), ("a/M2-GGUF", "")]
+    assert left == ["a/M3-GGUF", "a/M4-GGUF", "a/M5-GGUF"]
 
 
 @pytest.mark.parametrize("version, wanted, answer", [
@@ -123,6 +161,30 @@ def test_an_example_with_text_on_both_sides_is_preferred():
     assert watch.summary(result)["example"]["suspect"] == "b" and watch.summary(result)["fixed"] is None
 
 
+def test_a_big_model_gets_advice_instead_of_a_copy():
+    """Of a model too big for the test room only the two ends are fetched, so there is nothing to build a fixed copy from."""
+    big = {**MODEL, "verdict": CHANGED, "reasons": ["it differs"], "fixed": None, "part": "ends", "not_tested": ["The model is 35.2 GB.", "x", "y"]}
+    assert "--chat-template-file" in watch.write_issue([big], [])[1] and "gives for the whole file" in watch.write_report(big)["body"]
+    alone = {**big, "original": None, "not_tested": ["The chat template had no original to compare with.", "x", "y"], "example": {"trusted": "a", "suspect": "a b", "alone": True}}
+    body = watch.write_issue([alone], [])[1]
+    assert "--chat-template-file" not in body and "In an ordinary chat" in body and "came out different from" not in body
+
+
+def test_an_official_template_alone_is_no_news_but_it_is_listed():
+    plain = {**MODEL, "repo": "maker/Model", "file": "chat_template.jinja", "verdict": NOT_FULLY, "reasons": [], "part": "template", "fixed": None, "not_tested": ["x", "a", "b"]}
+    assert watch.write_issue([plain], []) is None
+    _, body = watch.write_issue([plain, {**MODEL, "verdict": CHANGED, "reasons": ["x"], "not_tested": ["a", "b"]}], [], ["a/Left-GGUF"])
+    assert "only its chat template was tested" in body and "## Not fully tested" not in body and "`a/Left-GGUF`" in body
+
+
+@pytest.mark.parametrize("original, key, says", [
+    (None, None, ""), ({"name": "a/M", "template": None}, "remarks", "no chat template"), ({"name": "a/M", "template": "t", "downloads": 12, "same_account": False}, "unsure", "only 12 downloads"),
+    ({"name": "a/M", "template": "t", "downloads": 90_000, "same_account": True}, "remarks", "same account"), ({"name": "a/M", "template": "t", "downloads": 90_000, "same_account": False}, None, "")])
+def test_an_original_nobody_knows_proves_little(original, key, says):
+    found = watch.doubts(original)
+    assert list(found) == [key] * bool(key) and says in str(found)
+
+
 def test_a_model_that_could_not_be_tested_is_named():
     title, body = watch.write_issue([{"repo": "a/b-GGUF", "want": None, "at": MODEL["at"], "verdict": NOT_FULLY, "why": "The file is 40.0 GB."}], [])
     assert "could not be fully tested" in title and "40.0 GB" in body
@@ -132,11 +194,17 @@ def test_a_model_that_could_not_be_tested_is_named():
     ("https://huggingface.co/unsloth/Qwen3-0.6B-GGUF", "unsloth/Qwen3-0.6B-GGUF", None), (" hf.co/unsloth/Qwen3-0.6B-GGUF:Q8_0 ", "unsloth/Qwen3-0.6B-GGUF", "Q8_0"),
     ("https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/", "unsloth/Qwen3-0.6B-GGUF", None), ("https://huggingface.co/a/B-GGUF/tree/main", "a/B-GGUF", None),
     ("https://huggingface.co/a/B-GGUF/blob/main/sub/b-Q8_0.gguf?download=true", "a/B-GGUF", "sub/b-Q8_0.gguf"), ("https://huggingface.co/a/B-GGUF/resolve/main/b.gguf", "a/B-GGUF", "b.gguf"),
-    ("https://huggingface.co/a/B-GGUF?show_file_info=b.gguf", "a/B-GGUF", None)])
-def test_a_pasted_link_names_one_model(text, repo, want): assert watch.pasted_model(text) == {"repo": repo, "want": want, "at": []}
+    ("https://huggingface.co/a/B-GGUF?show_file_info=sub%2Fb.gguf", "a/B-GGUF", "sub/b.gguf"), ("a/B-GGUF/b-f16.gguf", "a/B-GGUF", "b-f16.gguf"), ("https://huggingface.co/a/B/discussions/3", "a/B", None),
+    ("ollama run hf.co/a/B-GGUF:Q4_K_M", "a/B-GGUF", "Q4_K_M"), ("llama-server -hf a/B-GGUF", "a/B-GGUF", None), ("hf download a/B-GGUF b.gguf", "a/B-GGUF", "b.gguf")])
+def test_a_pasted_link_names_one_model(text, repo, want): assert watch.pasted_model(text) == {"repo": repo, "want": want, "at": [], "rank": 0}
 
 
-@pytest.mark.parametrize("text", ["me/app", "https://github.com/me/app", "https://huggingface.co/unsloth", "https://huggingface.co/datasets/a/b", "https://evil.invalid/huggingface.co/a/b",
+def test_a_name_alone_is_a_model_when_it_says_so_or_when_only_models_are_asked_for():
+    assert watch.pasted_model("unsloth/Qwen3-0.6B-GGUF:Q8_0")["want"] == "Q8_0" and watch.pasted_model("me/app") is None
+    assert watch.pasted_model("Qwen/Qwen3-0.6B", any_name=True)["repo"] == "Qwen/Qwen3-0.6B" and watch.pasted_model("https://github.com/me/app", any_name=True) is None
+
+
+@pytest.mark.parametrize("text", ["me/app", "https://github.com/me/app", "https://huggingface.co/unsloth", "https://huggingface.co/datasets/a/b", "https://huggingface.co/spaces/a", "https://evil.invalid/huggingface.co/a/b", "rm -rf /", "what is a/b?",
                                   "https://huggingface.co.evil.invalid/a/b", "https://huggingface.co/a/../b", "https://huggingface.co/a/b c", ""])
 def test_anything_else_is_not_a_model_link(text): assert watch.pasted_model(text) is None
 
@@ -159,14 +227,18 @@ def world(tmp_path, monkeypatch):
     """A repo, a model on Hugging Face and a GitHub that writes down what is posted."""
     posted, tests = [], []
     monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
-    monkeypatch.setattr(github, "setup_files", lambda repo: {"commit": "a" * 40, "public": True, "files": {"docker-compose.yml": COMPOSE}, "connector": True})
+    monkeypatch.setattr(github, "setup_files", lambda repo: {"commit": "a" * 40, "public": True, "files": {"docker-compose.yml": COMPOSE}, "read": 9, "cut": False, "connector": True})
     monkeypatch.setattr(github, "security_notices", lambda repo: NOTICES if "sglang" in repo else [])
     monkeypatch.setattr(github, "connector", lambda: "http://gateway")
-    monkeypatch.setattr(watch, "find_model", lambda repo, want: {k: MODEL[k] for k in ("commit", "file", "sha256", "original")} | {"repo": repo, "size": 5, "downloads": 1})
-    monkeypatch.setattr(watch, "original_template", lambda repo: ("template", "commit"))
-    monkeypatch.setattr(watch, "download", lambda model, to: to)
+    monkeypatch.setattr(watch, "card", lambda repo: repo)
+    monkeypatch.setattr(watch, "find_file", lambda info, want: {k: MODEL[k] for k in ("commit", "file", "sha256")} | {"repo": info, "size": 5, "total": 5, "files": 1, "part": None, "downloads": 1}
+                        if "GGUF" in info else pytest.fail(info) if want else no_file(info))
+    monkeypatch.setattr(watch, "find_original", lambda info: {"name": "maker/Model", "commit": "c", "template": "template", "downloads": 5000, "same_account": False})
+    monkeypatch.setattr(watch, "download", lambda model, to: to.write_bytes(b"model") and to)
 
-    def check_model(file, original, on_event, out, room):
+    def no_file(info): raise watch.CantTest("There is no GGUF file and no chat template in there.")
+
+    def check_model(file, original, on_event, out, room, keep, part, doubts):
         tests.append(file.name)
         on_event({"t": 0, "round": 1, "step": "file", "state": "start", "data": {}})
         found = {"verdict": CHANGED, "reasons": ["The chat template differs."], "not_tested": ["a", "b"], "report": {"probes": {"default": {"probes": 90, "difference_count": 7}}}}
@@ -222,13 +294,13 @@ def test_a_night_when_every_ai_was_busy_does_not_count_as_tested(world, monkeypa
     _, tests = world
     without_notes, nights = watch.check_model, [{"problem": "The AIs were all busy."}, {"chats": []}]
     monkeypatch.setattr(watch.ideas, "available", lambda: True)
-    monkeypatch.setattr(watch, "check_model", lambda *a, **k: {**without_notes(*a, **k), "events": [{"step": "probe", "state": "note", "data": nights.pop(0)}]})
+    monkeypatch.setattr(watch, "check_model", lambda *a, **k: {**without_notes(*a, **k), "events": [{"t": 1, "step": "probe", "state": "note", "data": nights.pop(0)}]})
     for _ in range(3): watch.check_and_remember("me/app")
     assert len(tests) == 2, "busy the first night, tested again the second, remembered the third"
 
 
 def test_the_owner_can_get_the_fixed_copy_and_only_the_last_few_stay(world, tmp_path, monkeypatch):
-    def check_model(file, original, on_event, out, room):
+    def check_model(file, original, on_event, out, room, **_):
         (Path(out) / "REPAIRED-m.gguf").write_bytes(b"fixed")
         found = {"verdict": CHANGED, "reasons": [], "not_tested": [], "report": {}}
         return {"first": found, "repair": {"offered": True, "file": "REPAIRED-m.gguf", "second": {"verdict": NOTHING}}, "seconds": 5, "events": [], "model": file.name}
@@ -310,6 +382,47 @@ def test_a_repo_the_connector_may_not_open_can_be_read_but_not_written(gateway, 
     gateway.clear()
     with pytest.raises(github.Refused, match="403 .endpoint not allowed. to POST"): github.post_issue("other/app", "title", "body")
     assert [(method, path) for method, path, _, _ in gateway if path != "/list"] == [("POST", "/github/repos/other/app/issues")]
+
+
+def packed(files):
+    """What GitHub sends when someone downloads a whole repo."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, text in files.items():
+            item = tarfile.TarInfo(f"me-app-abc/{name}")
+            item.size = len(text)
+            tar.addfile(item, io.BytesIO(text.encode()))
+        link = tarfile.TarInfo("me-app-abc/link.sh")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        tar.addfile(link)
+    return out.getvalue()
+
+
+def test_a_public_repo_is_read_in_one_go(monkeypatch, tmp_path):
+    """Setup files first, then the code that names a model. No tests, no documents, nothing huge, and nothing on the disk."""
+    files = {"src/app.py": "REPO = 'a/B-GGUF'", "src/other.py": "print(1)", "README.md": "a/C-GGUF", "tests/test_app.py": "a/D-GGUF", "web/app.test.ts": "a/E-GGUF",
+             "deploy/run.sh": "echo", "compose.yaml": "x", "data.json": "gguf" * 60_000, "../../evil.sh": "llama-server -hf a/F-GGUF"}
+    monkeypatch.setattr(github, "call", lambda path: {"default_branch": "main", "private": False, "sha": "c" * 40})
+    monkeypatch.setattr(github, "opens", lambda path: False)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: io.BytesIO(packed(files)))
+    monkeypatch.chdir(tmp_path)
+    found = github.setup_files("me/app")
+    assert list(found["files"]) == ["compose.yaml", "deploy/run.sh", "../../evil.sh", "src/app.py"] and found["read"] == 5 and not found["cut"]
+    assert not list(tmp_path.iterdir())
+
+
+def test_through_the_connector_each_file_is_a_call(monkeypatch):
+    tree = [{"type": "blob", "path": p, "sha": p, "size": 5} for p in ("a.py", "compose.yaml", "docs/b.sh", "README.md")] + [{"type": "tree", "path": "docs", "sha": "x"}]
+    asked = []
+
+    def call(path):
+        asked.append(path)
+        if "/git/trees/" in path: return {"tree": tree}
+        return {"content": base64.b64encode(b"vllm").decode(), "default_branch": "main", "private": False, "sha": "c" * 40}
+    monkeypatch.setattr(github, "call", call)
+    monkeypatch.setattr(github, "opens", lambda path: True)
+    found = github.setup_files("me/app")
+    assert list(found["files"]) == ["compose.yaml", "docs/b.sh", "a.py"] and len([p for p in asked if "/git/blobs/" in p]) == 3
 
 
 def test_without_a_connector_nothing_can_be_posted(monkeypatch):

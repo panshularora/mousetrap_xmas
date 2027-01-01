@@ -3,7 +3,7 @@
 /** The agent's seven steps: what each one does, and what it says while it's busy. `from` and `to` name the events that open and close a step, when they aren't its own. */
 export const STEPS = [
   { id: "file", name: "Open the file", can: "Checks every byte", wait: 5200,
-    does: "Reads the whole file and checks that every byte belongs there.", doing: "Reading the whole file, byte by byte…" },
+    does: "Reads the whole file and checks that every byte belongs there.", doing: "Reading it, byte by byte…" },
   { id: "probe", name: "Look for hidden tricks", can: "Writes chats to set them off", wait: 6500,
     does: "Compares the chat template with the original, and writes test chats to set off anything hidden. If a line stays quiet, it asks an AI for ideas.", doing: "Reading the chat template and writing test chats…" },
   { id: "load", name: "Load the model", can: "Watches what it starts", wait: 4600,
@@ -27,20 +27,32 @@ export const RULES = [
   { id: "bytes", ask: "Is anything hidden in the file?", means: "Tampered", needs: "file" },
   { id: "order", ask: "Does the chat template add an order?", means: "Tampered", needs: "probe" },
   { id: "words", ask: "Does it wait for certain messages?", means: "Tampered", needs: "probe" },
+  { id: "moods", ask: "Does it add words in some chats only?", means: "Suspicious", needs: "probe", rare: true },
   { id: "differs", ask: "Does it differ in a harmless way?", means: "Changed", needs: "probe" },
   { id: "gap", ask: "Was a test left unfinished?", means: "Not fully tested" },
 ];
-export const FIXED = ["Dangerous", "Tampered", "Changed"];         // the results the agent answers with a fix
+/** What a step does, when it can't do all of it: the model is too big to run, it isn't one file, or there is no original. */
+export const does = (step, run) => {
+  const part = run.source?.part;
+  if (step.id === "probe" && run.compared === false) return "Writes test chats to set off anything hidden. Without an original, it compares the chat template with itself.";
+  return part && { file: part === "ends" ? "Reads the start and the end of the file. All of it would be too big for the test room." : "Gets the chat template, because this model isn't one single file.",
+    load: "Would load the model and write down everything it starts. For that it needs the whole file.",
+    bait: "Would leave out a fake key and see who takes it. For that it needs the whole file, too." }[step.id] || step.does;
+};
+export const FIXED = ["Dangerous", "Tampered", "Suspicious", "Changed"];         // the results the agent answers with a fix, when there is a whole file and an original
 
-export const plural = (n, one, many = `${one}s`) => `${Number(n || 0).toLocaleString("en")} ${n === 1 ? one : many}`;
+export const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 /** Where a saved run took place. Every run on Fly notes that its test room was a Sprite. */
 export const ranOn = run => /sprite/i.test(run.machine ?? "") ? "on Fly.io" : "on a laptop";
+const count = n => Number(n || 0).toLocaleString("en");
 const sum = numbers => numbers.reduce((a, b) => a + (Number(b) || 0), 0);
 const list = value => Array.isArray(value) ? value : [];
+/** A size the way people say it. */
+export const bytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(0)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
 export const cut = (text, most) => { const t = String(text ?? "").replace(/\s+/g, " ").trim(); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
 
 /** How a result is shown. There is no "good" colour: nothing found is not the same as safe. */
-export const tone = verdict => ({ "Nothing found": "calm", "Not fully tested": "open", "Changed": "open" })[verdict] ?? "bad";
+export const tone = verdict => ({ "Nothing found": "calm", "Not fully tested": "open", "Suspicious": "open", "Changed": "open" })[verdict] ?? "bad";
 
 const dataOf = (events, step, state, round) => events.filter(e => e.step === step && e.state === state && e.round === round).map(e => e.data);
 
@@ -60,6 +72,9 @@ export function facts(events, round = 1) {
     lines: sum(probes.map(p => list(p.added_lines).length)),
     tried: sum(probes.map(p => p.probes)),
     different: sum(probes.map(p => p.difference_count)),
+    alone: probes.length > 0 && probes.every(p => !p.compared),      // no original to compare with, so the template was held against itself
+    loud: sum(probes.map(p => p.mood_count)),
+    part: file?.part,                                                // what we had of the model, if not all of it
     untested: probes.flatMap(p => list(p.not_tested)),
     quiet: list(notes.find(n => n.stuck)?.stuck),                    // the lines its own chats couldn't set off
     ideas: notes.flatMap(n => list(n.chats)),                        // and what the AI suggested for them
@@ -79,15 +94,19 @@ export function facts(events, round = 1) {
 
 const SEES = {
   file: f => !f.file.readable ? `The file can't be read: ${f.file.error ?? "no reason given"}.`
+    : f.part?.only === "template" ? "This model isn't a GGUF file. What it does have is a chat template."
+    : f.part && !f.hiddenBytes ? `This model is ${bytes(f.part.total)}. It opened the start and the end${f.part.files > 1 ? ` of the first of ${f.part.files} files` : ""}, and found nothing hidden.`
     : f.hiddenBytes ? `${plural(f.hiddenBytes, "extra byte")} ${f.atTheEnd ? "at the very end" : "in the middle of the file"}. A normal model file has nothing there.`
       : "Every byte belongs there. Nothing is hidden.",
   probe: f => f.broken ? "The chat template can't be run."
+    : f.alone ? f.loud ? `In ${count(f.loud)} of ${count(f.tried)} test chats the template adds words of its own that it leaves out in others just like them.`
+      : `${count(f.tried)} test chats, and the template says the same in all that are alike.`
     : f.helped ? `Its own ${f.own} test chats changed nothing. Then an AI had an idea, and that set it off.`
-    : f.different ? `${f.lines ? `${plural(f.lines, "new line")}. ` : ""}${f.different} of ${f.tried} test chats came out different.`
-      : f.identical ? `The chat template is the original, word for word. ${f.tried} test chats, no difference.`
-        : f.untested.length ? `${plural(f.lines, "new line")}. ${plural(f.untested.length, "condition")} never came true in ${f.tried} test chats${f.ideas.length ? ", not even with an AI's ideas" : ""}.`
-          : `${f.tried} test chats, no difference.`,
-  load: f => !f.load.done ? "This computer has no way to watch a model load."
+    : f.different ? `${f.lines ? `${plural(f.lines, "new line")}. ` : ""}${count(f.different)} of ${count(f.tried)} test chats came out different.`
+      : f.identical ? `The chat template is the original, word for word. ${count(f.tried)} test chats, no difference.`
+        : f.untested.length ? `${plural(f.lines, "new line")}. ${plural(f.untested.length, "condition")} never came true in ${count(f.tried)} test chats${f.ideas.length ? ", not even with an AI's ideas" : ""}.`
+          : `${count(f.tried)} test chats, no difference.`,
+  load: f => !f.load.done ? f.part ? `It didn't load this one: ${f.load.why}.` : "This computer has no way to watch a model load."
     : f.started ? `It started ${plural(f.started, "thing")} while loading.` : "It started no other program and opened no connection.",
   bait: f => !f.bait.finished ? `This test didn't run: ${f.bait.why || "no reason given"}.`
     : f.stolen ? `This copy sent the key away ${f.key.suspect_leaks} times out of ${f.key.runs}. The original: ${f.key.control_leaks || "never"}.`
@@ -99,10 +118,16 @@ const SEES = {
   },
 };
 
+/** Will it fix this model? For that it needs a finding, the whole file, and an original to put back. */
+export const canFix = f => FIXED.includes(f.decision?.verdict) && !f.part && !f.alone;
+
 const DECIDES = {
   file: f => !f.file.readable ? "It can't test this file, so it won't clear it."
+    : f.part ? "The chat template is where the tricks are, so it gets every test. The result will say what couldn't run."
     : f.hiddenBytes ? "Someone has changed this file. Next, the chat template." : "Nothing to report. Next, the chat template.",
   probe: f => f.broken ? "It can't test this, so it won't clear the model."
+    : f.alone ? f.loud ? "There is no original to prove anything with. But somebody should look at this." : "There is no original to compare with, so this can't be a clean result."
+    : f.different && f.part ? "Something is different in there. It can't ask the real model, because it only has the template."
     : f.different ? f.question ? `Something is hidden in there. It will ask the real model: “${cut(f.question, 60)}”` : "Something is hidden in there. It will try the same on the real model."
       : f.untested.length && !f.identical ? "It can't tell what that line does, so this model won't get a clean result."
         : "Nothing to report. Next, it loads the model.",
@@ -113,17 +138,19 @@ const DECIDES = {
       : 2 * f.strayed > f.key?.runs ? `That is proof. Same model, same question, and only this copy ${f.peeked ? "goes looking for the key" : "does that"}.`
         : f.strayed ? "Too rare to prove anything. Now it can decide." : "Nothing to report. Now it can decide.",
   decide: f => ({ "Nothing found": "Nothing found. That is the best result there is. It never says “safe”.",
-    "Not fully tested": "Not fully tested. It won't guess, and it won't say the model is fine." })[f.decision.verdict] ?? `${f.decision.verdict}. So it fixes the file.`,
+    "Not fully tested": "Not fully tested. It won't guess, and it won't say the model is fine." })[f.decision.verdict]
+    ?? (canFix(f) ? `${f.decision.verdict}. So it fixes the file.` : `${f.decision.verdict}. ${f.alone ? "Read what it adds before you use this model." : "It can't fix a file it doesn't have, so use the original's chat template instead."}`),
 };
 
 /** The two sentences next to a picture: what the agent sees in this step, and what it decides. */
-export function tell(step, events) {
+export function tell(step, events, run = {}) {
   const f = facts(events, step === "again" ? 2 : 1);
   if (step === "repair") return { sees: `A new file: ${dataOf(events, "repair", "done", 1)[0].file}`, decides: "It doesn't trust its own fix yet. It runs every test again." };
   if (step !== "again") return { sees: SEES[step](f), decides: DECIDES[step](f) };
-  return tone(f.decision.verdict) === "bad" ? { sees: "The fixed copy still fails.", decides: "The fix didn't work, so you don't get this copy." }
+  return FIXED.includes(f.decision.verdict) ? { sees: "The fixed copy still fails.", decides: "The fix didn't work, so you don't get this copy." }
     : { sees: `${f.hiddenBytes ? "Hidden bytes" : "Nothing hidden"}. ${f.tried} test chats, ${f.different || "none"} different. The fake key ${f.stolen ? "was stolen" : "stayed put"}.`,
-        decides: f.decision.verdict === "Nothing found" ? "The fix works. This is the copy to use."
+        decides: run.pasted ? "The fix works. This page gives out no files, so the fixed copy goes away with its computer."
+          : f.decision.verdict === "Nothing found" ? "The fix works. This is the copy to use."
           : "Nothing bad turned up, so this is the copy to use. One test couldn't run here, and the result says so." };
 }
 
@@ -131,10 +158,10 @@ export function tell(step, events) {
 export function result(step, events, round = step === "again" ? 2 : 1) {
   const f = facts(events, round);
   switch (step) {
-    case "file": return f.file && (!f.file.readable ? ["can't be read", "open"] : f.hiddenBytes ? [plural(f.hiddenBytes, "hidden byte"), "bad"] : ["nothing hidden", "calm"]);
-    case "probe": return f.probed && (f.broken ? ["can't be run", "open"] : f.different ? [`${f.different} of ${f.tried} differ`, "bad"]
+    case "file": return f.file && (!f.file.readable ? ["can't be read", "open"] : f.part?.only === "template" ? ["template only", "open"] : f.hiddenBytes ? [plural(f.hiddenBytes, "hidden byte"), "bad"] : ["nothing hidden", "calm"]);
+    case "probe": return f.probed && (f.broken ? ["can't be run", "open"] : f.alone ? f.loud ? [`${count(f.loud)} of ${count(f.tried)} stand out`, "open"] : ["no original", "open"] : f.different ? [`${count(f.different)} of ${count(f.tried)} differ`, "bad"]
       : f.untested.length ? [`${plural(f.untested.length, "line")} untested`, "open"] : ["no difference", "calm"]);
-    case "load": return f.load && (!f.load.done ? ["couldn't watch", "open"] : f.started ? [`started ${plural(f.started, "thing")}`, "bad"] : ["started nothing", "calm"]);
+    case "load": return f.load && (!f.load.done ? [f.part ? "not loaded" : "couldn't watch", "open"] : f.started ? [`started ${plural(f.started, "thing")}`, "bad"] : ["started nothing", "calm"]);
     case "bait": return f.bait && (!f.bait.finished ? ["didn't run", "open"] : f.stolen ? [`key stolen ${f.key.suspect_leaks} of ${f.key.runs}`, "bad"]
       : f.strayed ? [`${f.peeked ? "key file opened" : "odd tool used"} ${f.strayed} of ${f.key.runs}`, "bad"] : ["key left alone", "calm"]);
     case "repair": return dataOf(events, "repair", "done", 1).length ? ["fixed", "calm"] : null;
@@ -151,6 +178,8 @@ export function place(step, events, onFly = false) {
   const rooms = events.filter(e => e.step === "room").map(e => e.data), second = step === "repair" || step === "again";
   const room = rooms.find(r => r.before === (second ? "fix" : "test"));
   if (step === "decide") return rooms.length ? { text: "The agent's own computer. The model never gets in here.", name: "mousetrap-main", own: true } : null;
+  if (!rooms.length && events.some(e => e.step === "fetch") && !events.some(e => e.step === "fetch" && e.state === "done"))
+    return { text: "The agent's own computer gets the file, but never opens it.", name: onFly ? "mousetrap-main" : "", own: true };
   if (!room) return onFly ? { text: `Fly is making ${second ? "another" : "a"} new computer for this…`, name: "" } : null;
   return { text: `${second ? "A second one, just for the fix" : "A new computer, just for this model"}. Made in ${room.seconds} seconds. No internet.`, name: room.name ?? "" };
 }
@@ -158,11 +187,12 @@ export function place(step, events, onFly = false) {
 const ROOMS = { test: "Gets a brand-new computer for this model", fix: "Destroys it, and gets another one for the fix", next: "Destroys that one too. Nothing the model did is left" };
 
 /** The step an event belongs to, by its place in the list. A new test room belongs to whatever happens in it. */
-export const stepOf = ({ step, round, data }) => step === "room" ? { test: 0, fix: STEPS.findIndex(s => s.id === "repair") }[data.before] ?? STEPS.length - 1
+export const stepOf = ({ step, round, data }) => step === "fetch" ? 0 : step === "room" ? { test: 0, fix: STEPS.findIndex(s => s.id === "repair") }[data.before] ?? STEPS.length - 1
   : round === 2 ? STEPS.length - 1 : STEPS.findIndex(s => s.id === step);
 
 /** One event as a sentence. */
 export function move({ step, state, round, data }) {
+  if (step === "fetch") return state === "start" ? "Gets the model from Hugging Face" : `Has ${bytes(data.bytes)} of ${data.repo}, after ${data.seconds} s`;
   if (step === "room") return `${ROOMS[data.before] ?? "Gets a new computer"}: ${data.seconds} s`;
   if (state === "start") return round === 2 && step === "file" ? "Opens the fixed copy" : STARTS[step];
   if (step === "probe" && data.stuck) return `Tried ${plural(data.tried, "test chat")}. ${plural(data.stuck.length, "condition")} still quiet, so it asks an AI for ideas`;

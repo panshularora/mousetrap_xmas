@@ -117,6 +117,14 @@
   <div class="page block">
     <h2>See the agent work</h2>
     <p class="intro">It takes seven steps, all on its own. At every step you see what it does, what it sees and what it decides. Click any step to look closer.</p>
+    <form class="paste">
+      <label class="label" for="model-link">Test any model from Hugging Face</label>
+      <div><input id="model-link" name="link" maxlength="400" placeholder="Paste a link, or a name like unsloth/Qwen3-0.6B-GGUF" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button class="button" type="submit">Test it now</button></div>
+      <p class="aside">This is a real test, on a new computer made just for this model. It takes one to three minutes. Of a model over 1 GB it tests the chat template, but doesn't run the model. Three live tests a day for each visitor.</p>
+      <p class="paste-answer" role="status"></p>
+    </form>
+    <p class="or">Or watch a test it has done already</p>
     <div class="choices" role="group" aria-label="Choose a model"></div>
     <div class="stage"></div>
     <details class="log">
@@ -136,7 +144,7 @@
 
 <section id="repo" class="page block">
   <h2>It looks after your repo while you sleep</h2>
-  <p class="intro">Name a GitHub repo once. Every night the agent reads its setup files, tests every model they download and checks the engines that run them. If something is wrong, it writes one issue with the proof. It posts nothing without your yes.</p>
+  <p class="intro">Name a GitHub repo once. Every night the agent reads its setup files and code, tests the models they name and checks the engines that run them. If something is wrong, it writes one issue with the proof. It posts nothing without your yes.</p>
   <div class="stage repo"></div>
 </section>
 

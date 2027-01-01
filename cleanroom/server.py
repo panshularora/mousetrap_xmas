@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 HERE = Path(__file__).resolve().parent
 FILES = Path(os.environ.get("ROOM_FILES", HERE.parent / "models"))
 SCRIPTS = {"run_all.py", "repair.py"}
-OPTIONS = {"--original", "--ideas"}
+OPTIONS = {"--original", "--ideas", "--part"}
 NAME = re.compile(r"\w[\w.-]{0,150}")
 OUTSIDE = ["https://example.com/", "http://example.com/", "https://huggingface.co/", "https://1.1.1.1/"]
 GATEWAY = "http://sprite.internal/v1/gateway/list"

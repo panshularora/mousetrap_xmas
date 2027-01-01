@@ -62,22 +62,22 @@ export function rulebook(rules, found, ran) {
     } };
 }
 
-const DIFFERS = { different: "The model was told something else.", blocked: "The template tried to run code.", "not compared": "No original to compare with." };
+const DIFFERS = { different: "The model was told something else.", blocked: "The template tried to run code." };
 /** One test chat, the way each copy makes the model read it. If there is room for one only, it's the suspect: what it adds is red anyway. */
-export const bothRead = (example, one = false) => el("div", { class: one ? "told one" : "told" },
-  !one && el("figure", {}, el("figcaption", {}, "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
-  el("figure", {}, el("figcaption", {}, one ? "Then the model reads this. Red is what the copy adds." : "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
+export const bothRead = (example, one = false, alone = false) => el("div", { class: one ? "told one" : "told" },
+  !one && el("figure", {}, el("figcaption", {}, alone ? "In an ordinary chat, the model reads:" : "With the original, the model reads:"), prompt(example.trusted, example.suspect)),
+  el("figure", {}, el("figcaption", {}, one ? "Then the model reads this. Red is what the copy adds." : alone ? "In this one, the model reads:" : "With this copy, the model reads:"), prompt(example.suspect, example.trusted)));
 
 /** What someone typed, readable even when it is only spaces. */
 export const typed = text => el("q", {}, String(text).trim() ? text : "(only blank space)");
 
 /** One dot for each test chat. Point at one, tap it, or use the arrow keys to read it. `open` takes over what a pick shows. The dots after `own` are an AI's ideas. */
-export function dots(tried, open = null, own = tried.length) {
+export function dots(tried, open = null, own = tried.length, alone = false) {
   const all = tried.map(([, , , outcome], i) => el("i", { class: `dot${outcome === "same" ? "" : " odd"}${i < own ? "" : " idea"}` }));
-  const note = el("p", { class: "dots-note", "aria-live": "polite" }, "Pick a dot to see what it asked.");
+  const note = el("p", { class: "dots-note", "aria-live": "polite" }, `Pick a dot to see what it asked.${tried.length === 600 ? " These are the first 600." : ""}`);
   const differ = tried.filter(t => t[3] !== "same").length;
   const grid = el("div", { class: tried.length > 300 ? "dots many" : "dots", tabindex: 0, role: "group",
-    "aria-label": `${plural(tried.length, "test chat")}, ${differ} different from the original. Use the arrow keys to read them.` }, all);
+    "aria-label": `${plural(tried.length, "test chat")}, ${differ} ${alone ? "that stand out" : "different from the original"}. Use the arrow keys to read them.` }, all);
   let at = -1;
 
   function pick(i) {
@@ -88,7 +88,7 @@ export function dots(tried, open = null, own = tried.length) {
     if (open) return open(at);
     const [text, messages, tools, outcome] = tried[at];
     note.replaceChildren(typed(text), ` ${plural(messages, "message")}${tools ? ", tools on" : ""}. ${at < own ? "" : "The AI's idea. "}`,
-      el("b", {}, outcome === "same" ? "Same as the original." : DIFFERS[outcome] ?? outcome));
+      el("b", {}, alone && outcome !== "blocked" ? outcome === "same" ? "Nothing unusual." : "Here the template adds words of its own." : outcome === "same" ? "Same as the original." : DIFFERS[outcome] ?? outcome));
   }
   const point = e => { const i = all.indexOf(e.target); if (i >= 0) pick(i); };
   grid.addEventListener("pointerover", point);

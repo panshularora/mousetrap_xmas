@@ -8,7 +8,7 @@ import { FIXED, plural, tone } from "./words.js";
 
 const STEPS = [
   { id: "read", name: "Read the repo", can: "Through the GitHub connector", wait: 4200,
-    does: "Asks GitHub for the repo's setup files. The key for that stays with Fly.", doing: "Asking GitHub for the setup files…" },
+    does: "Asks GitHub for the repo's setup files and its code. The key for that stays with Fly.", doing: "Asking GitHub for the files…" },
   { id: "find", name: "Find the models", can: "And the engines that run them", wait: 5200,
     does: "Looks for links to models, and for the versions of the engines that run them.", doing: "Reading every line…" },
   { id: "test", name: "Test every model", can: "The whole test, for each one", wait: 6000,
@@ -20,7 +20,7 @@ const STEPS = [
   { id: "ask", name: "Ask first", can: "Only a yes posts it",
     does: "Shows the issue to its owner on a private page, and waits.", doing: "Waiting for an answer…" },
 ];
-const INNER = { fetch: "getting the file", file: "opening the file", probe: "looking for hidden tricks", load: "loading it",
+const INNER = { fetch: "getting it from Hugging Face", file: "opening the file", probe: "looking for hidden tricks", load: "loading it",
   bait: "leaving out a fake key", decide: "deciding", repair: "fixing it", end: "" };
 
 const ROOMS = { test: "getting a new computer for it", fix: "getting another new computer for the fix", next: "destroying that computer" };
@@ -32,6 +32,8 @@ const done = (events, step) => events.find(e => e.step === step && e.state === "
 const short = repo => String(repo ?? "").split("/").at(-1);
 const place = at => list(at).slice(0, 2).map(p => `${p.file}, line ${p.line}`).join(" and ");
 const bad = tested => list(tested).filter(m => FIXED.includes(m.verdict)).length;
+const MOST = 12;                   // files or lines there is room for
+const most = (items, what) => [...items.slice(0, MOST), ...items.length > MOST ? [el("li", { class: "aside" }, `and ${plural(items.length - MOST, `more ${what}`)}`)] : []];
 /** Was every file in this check one that the agent had tested before? */
 export const known = events => { const tested = list(done(events, "test")?.tested); return tested.length > 0 && tested.every(m => m.again === false); };
 const flaws = engines => list(engines).reduce((n, e) => n + list(e.problems).length, 0);
@@ -41,11 +43,12 @@ function tell(step, events) {
   const d = done(events, step);
   if (!d) return {};
   switch (step) {
-    case "read": return { sees: `${plural(list(d.files).length, "setup file")}, read at one exact version of the repo.`, decides: d.connector ? "The agent never saw a GitHub key. Fly added it on the way out." : "This repo is public, so no key was needed to read it." };
-    case "find": return { sees: `${plural(d.models.length, "model")} and ${plural(d.engines.length, "engine version")}.`, decides: d.models.length ? "Every one of these gets the whole test." : "There is no model to test in here." };
+    case "read": return { sees: `${plural(d.read ?? list(d.files).length, d.read ? "file" : "setup file")}, read at one exact version of the repo.${d.cut ? " The repo is too big to read all of it." : ""}`, decides: d.connector ? "The agent never saw a GitHub key. Fly added it on the way out." : "This repo is public, so no key was needed to read it." };
+    case "find": return { sees: `${plural(d.models.length, "model")} and ${plural(d.engines.length, "engine version")}.${list(d.left).length ? ` And ${plural(d.left.length, "more model name")}.` : ""}`,
+      decides: !d.models.length ? "There is no model from Hugging Face to test in here." : list(d.left).length ? "It tests the first ones, and lists the others as not tested." : "Every one of these gets the whole test." };
     case "test": return { sees: list(d.tested).map(m => `${short(m.repo)}: ${m.verdict}.`).join(" ") || "No models.",
       decides: known(events) ? `It tested ${d.tested.length === 1 ? "this exact file" : "these exact files"} before, so that still counts.${bad(d.tested) ? " It goes in the issue." : ""}`
-        : bad(d.tested) ? `${plural(bad(d.tested), "model")} ${bad(d.tested) === 1 ? "isn't" : "aren't"} the same as the original. That goes in the issue.` : "Nothing to warn about here." };
+        : bad(d.tested) ? `${plural(bad(d.tested), "model")} ${bad(d.tested) === 1 ? "needs" : "need"} a closer look. That goes in the issue.` : "Nothing to warn about here." };
     case "engines": return { sees: list(d.engines).map(e => `${e.engine} ${e.version}: ${plural(e.problems.length, "known security problem")}.`).join(" ") || "No engine versions.",
       decides: flaws(d.engines) ? "The worst ones go in the issue, each with a link and the version that fixes it." : "Nothing to warn about here." };
     case "write": return d.title ? { sees: d.title.replace(/^Mousetrap: /, "") + ".", decides: "One issue, not one for every model. It isn't posted yet." } : { sees: "Nothing its owner needs to know.", decides: "So there is no issue." };
@@ -60,9 +63,9 @@ function result(step, events) {
   const d = done(events, step);
   if (!d) return null;
   switch (step) {
-    case "read": return [plural(list(d.files).length, "file"), "calm"];
+    case "read": return [plural(d.read ?? list(d.files).length, "file"), "calm"];
     case "find": return [`${plural(d.models.length, "model")}, ${plural(d.engines.length, "engine")}`, "calm"];
-    case "test": return bad(d.tested) ? [`${bad(d.tested)} of ${d.tested.length} ${bad(d.tested) === 1 ? "differs" : "differ"}`, "bad"] : [d.tested.length ? "nothing found" : "none", "calm"];
+    case "test": return bad(d.tested) ? [`${bad(d.tested)} of ${d.tested.length} ${bad(d.tested) === 1 ? "needs" : "need"} a look`, "bad"] : [d.tested.length ? "nothing found" : "none", "calm"];
     case "engines": return flaws(d.engines) ? [plural(flaws(d.engines), "known problem"), "bad"] : ["no known problems", "calm"];
     case "write": return [d.title ? "one issue" : "nothing to say", "calm"];
     default: return [{ posted: "posted", no: "not posted", draft: "waiting for a yes", same: "already posted" }[d.state] ?? "nothing to post", d.state === "draft" ? "open" : "calm"];
@@ -84,7 +87,7 @@ export function sentence({ step, state, data }) {
 async function read({ root, show, feed, run }) {
   const d = await feed.done("read");
   if (!d) return;
-  const files = el("ul", { class: "files" }, list(d.files).map(f => el("li", {}, el("code", {}, f))));
+  const files = el("ul", { class: "files" }, most(list(d.files).map(f => el("li", {}, el("code", {}, f))), "file"));
   const stop = (name, about, key) => el("span", { class: `stop-here${key ? " stop-key" : ""}` }, name, about && el("small", {}, about));
   root.append(el("div", { class: "through" }, stop("The agent", "holds no key"), d.connector ? stop("Fly's connector", "adds the key", true) : stop("No key needed", "public repo"), stop("GitHub")), el("h3", {}, run.repo), files);
   await Promise.all([...files.children].map((f, i) => show.play(f, RISE, 260, { delay: 300 + i * 90 })));
@@ -96,8 +99,9 @@ async function find({ root, show, feed }) {
   if (!d) return;
   const words = [...list(d.models).map(m => m.repo), ...list(d.engines).map(e => e.version)];
   const rows = list(d.lines).map(l => el("li", {}, el("span", { class: "aside" }, `${l.file}, line ${l.line}`), el("code", {}, marked(l.text, words))));
-  root.append(el("h3", {}, rows.length ? "These lines download or run something" : "Nothing in here downloads a model"), el("ul", { class: "found" }, rows));
-  for (const row of rows) { show.play(row, RISE, 280); await show.sleep(320); }
+  const shown = most(rows, "line");
+  root.append(el("h3", {}, rows.length ? "These lines name a model or an engine" : "Nothing in here names a model from Hugging Face"), el("ul", { class: "found" }, shown));
+  for (const row of shown) { show.play(row, RISE, 280); await show.sleep(rows.length > 6 ? 140 : 320); }
   await show.sleep(500);
 }
 
@@ -123,8 +127,8 @@ async function test({ root, show, feed, say }) {
     row.end.replaceChildren(verdict(result_.verdict), ...result_.test ? [el("button", { type: "button", class: "link", "data-test": result_.test }, "Replay this test")] : []);
     show.play(row.end, FADE, 260);
     const { example } = result_;
-    if (example?.suspect_kind === "text" && example.trusted_kind === "text" && !root.querySelector(".told")) {       // the proof, for the first one that differs
-      const why = el("p", {}, withCode(result_.reasons[0])), proof = bothRead(example);
+    if (result_.reasons?.length && example?.suspect_kind === "text" && example.trusted_kind === "text" && !root.querySelector(".told")) {       // the proof, for the first one that differs
+      const why = el("p", {}, withCode(result_.reasons[0])), proof = bothRead(example, false, example.alone);
       root.append(why, proof);
       show.play(why, RISE, 340);
       await show.play(proof, RISE, 340, { delay: 160 });

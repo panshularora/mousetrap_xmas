@@ -47,8 +47,9 @@ def map_of(path, reader):
     return [round(s, 6) for s in [int(tensors[0].data_offset) / size, *shares]]
 
 
-def check_file(path):
-    """Everything here is plain arithmetic on the file. Nothing is loaded or rendered."""
+def check_file(path, whole=True):
+    """Everything here is plain arithmetic on the file. Nothing is loaded or rendered. If we only have the two ends of
+    the file there is no fingerprint, but its own list of tensors still says where every byte belongs."""
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF": return {"readable": False, "error": "not a GGUF file"}
     try:
@@ -58,7 +59,7 @@ def check_file(path):
                      for name, field in reader.fields.items()
                      if name == "tokenizer.chat_template" or name.startswith("tokenizer.chat_template.")}
         report = {
-            "readable": True, "size": os.path.getsize(path), "sha256": sha256(path), "architecture": arch,
+            "readable": True, "size": os.path.getsize(path), "sha256": sha256(path) if whole else None, "architecture": arch,
             "tensors": len(reader.tensors), "map": map_of(path, reader), "hidden": hidden_bytes(path, reader),
             "odd_metadata": [n[:100] for n in reader.fields
                              if not n.startswith((*NORMAL_PREFIXES, arch + "."))][:MAX_ODD],

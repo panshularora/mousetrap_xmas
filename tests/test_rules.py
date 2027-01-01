@@ -5,7 +5,7 @@ from pathlib import Path
 
 import bait
 from load_trace import read_log
-from verdict import CHANGED, DANGEROUS, NOT_FULLY, NOTHING, TAMPERED, decide
+from verdict import CHANGED, DANGEROUS, NOT_FULLY, NOTHING, SUSPICIOUS, TAMPERED, decide
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -33,6 +33,19 @@ def test_plain_verdicts():
     assert decide(report(**difference("visit http://x.invalid")))["verdict"] == TAMPERED
     assert decide(report(blocked=["unsafe"]))["verdict"] == DANGEROUS
     assert decide(report(not_tested=[{"line": 1, "condition": "x", "missing": "never true"}]))["verdict"] == NOT_FULLY
+
+
+def test_an_original_nobody_knows_is_no_proof():
+    """Whoever uploads a model also picks the original it names. Then the best result is "Not fully tested", and the template has to pass next to itself."""
+    assert decide(report(), unsure="Who is that?")["verdict"] == NOT_FULLY and "Who is that?" in decide(report(), unsure="Who is that?")["not_tested"]
+    moody = report(moods=[{"words": ["ignore"]}])
+    assert decide(moody)["verdict"] == NOTHING and decide(moody, unsure="Who is that?")["verdict"] == SUSPICIOUS
+    assert decide(report(compared=False, moods=[{"words": ["ignore"]}]))["verdict"] == SUSPICIOUS
+    assert decide(report(), remarks=["Same account."])["verdict"] == NOTHING and "Same account." in decide(report(), remarks=["Same account."])["not_tested"]
+
+
+def test_a_file_without_a_chat_template_is_not_a_clean_one():
+    assert decide({**report(), "probes": {}})["verdict"] == NOT_FULLY
 
 
 def test_a_leak_counts_only_against_the_control_run():

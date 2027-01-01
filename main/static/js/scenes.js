@@ -4,7 +4,7 @@
 import { makeDetour } from "./detour.js";
 import { el, svg, RISE, FADE } from "./motion.js";
 import { bothRead, code, dots, fly, prompt, rulebook, swapOut, typed, verdict, wipe, withCode } from "./parts.js";
-import { asks, cut, facts, FIXED, keyIn, plural, result, RULES, STEPS } from "./words.js";
+import { asks, bytes, canFix, cut, facts, keyIn, plural, result, RULES, STEPS } from "./words.js";
 
 const SWEEP = { easing: "cubic-bezier(.6, 0, .3, 1)" };
 const sorry = (root, text) => { root.append(el("p", { class: "sorry" }, text)); };
@@ -30,6 +30,10 @@ const asText = hex => (String(hex).match(/../g) ?? []).map(h => parseInt(h, 16))
 const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
 
 async function openFile({ root, show, feed, run, say }) {
+  if (run.live && run.pasted && !feed.has("fetch", 1, "done")) {
+    say("Getting this model from Hugging Face…");
+    await feed.done("fetch");
+  }
   if (run.live && run.onFly && !feed.has("room")) {
     say("Fly is making a brand-new computer for this model…");
     await feed.done("room");
@@ -38,6 +42,14 @@ async function openFile({ root, show, feed, run, say }) {
   const found = await feed.done("file");
   if (!found) return sorry(root, GONE);
   if (!found.readable) return sorry(root, `The file couldn't be read: ${found.error ?? "no reason given"}.`);
+  const { part } = found, from = run.source?.repo ?? run.repo;
+  if (part?.only === "template") {
+    const page = el("div", { class: "lone" }, el("p", { class: "file-name" }, from ?? run.model), el("dl", { class: "facts" }, fact("What it has", "A chat template"), fact("Size", bytes(found.size)), fact("Fingerprint", `${String(found.sha256).slice(0, 16)}…`)),
+      el("p", { class: "same-text" }, "This model isn't one single file, so there is nothing to open byte by byte. Its chat template gets every test."));
+    root.append(page);
+    show.play(page, RISE, 320);
+    return void await show.sleep(1200);
+  }
   const hidden = found.hidden[0], tensors = el("span", {}, found.tensors);
   const light = el("div", { class: "tape-light" }, tape(found.map, "lit")), lamp = el("div", { class: "tape-lamp" }, light);
   const head = el("i", { class: "tape-head" });
@@ -46,7 +58,8 @@ async function openFile({ root, show, feed, run, say }) {
     el("div", { class: "end-strip" }, el("span", { class: "end-tensor" }, "end of the model's data"), extra || el("span", { class: "end-clean" }, "end of file")));
   root.append(
     el("p", { class: "file-name" }, run.model),
-    el("dl", { class: "facts" }, fact("Size", `${(found.size / 1e6).toFixed(0)} MB`), fact("Blocks of data", tensors), fact("Fingerprint", `${String(found.sha256).slice(0, 16)}…`)),
+    el("dl", { class: "facts" }, fact("Size", bytes(part?.total ?? found.size)), fact("Blocks of data", tensors),
+      part ? fact("Opened", `The start and the end${part.files > 1 ? `, of 1 file in ${part.files}` : ""}`) : fact("Fingerprint", `${String(found.sha256).slice(0, 16)}…`)),
     el("div", {}, el("div", { class: "tape" }, tape(found.map, "dim"), lamp, head),
       el("p", { class: "legend" }, el("span", { class: "legend-header" }, "Start of the file, with the chat template"), el("span", { class: "legend-tensor" }, "The model's data, to scale"))),
     end);
@@ -88,16 +101,18 @@ async function setOff({ root, show, feed, run }) {
   if (!found) return sorry(root, GONE);
   if (!found.readable) return sorry(root, `The chat template couldn't be tested: ${found.error ?? "no reason given"}.`);
   const clues = [...found.clues.words ?? [], ...(found.clues.numbers ?? []).map(String)];
-  const lines = found.added_lines, own = found.own ?? found.probes, map = dots(found.tried, null, own), f = facts(feed.events);
-  const tried = el("b", {}, found.probes), differ = el("b", { class: found.difference_count ? "bad" : "" }, found.difference_count);
-  const listing = lines.length ? code(lines, clues) : el("p", { class: "same-text" }, `The same chat template, word for word, as ${run.original}.`);
+  const lines = found.added_lines, own = found.own ?? found.probes, map = dots(found.tried, null, own, !found.compared), f = facts(feed.events);
+  const tried = el("b", {}, found.probes.toLocaleString("en")), odds = found.compared ? found.difference_count : found.mood_count ?? 0, differ = el("b", { class: odds ? "bad" : "" }, odds);
+  const alone = !found.compared;
+  const listing = alone ? el("p", { class: "same-text" }, "The uploader doesn't say which model this was made from, or that one has no chat template. So the agent holds the template against itself. In chats that are alike, it should always add the same words.")
+    : lines.length ? code(lines, clues) : el("p", { class: "same-text" }, `The same chat template, word for word, as ${run.original}.`);
   const help = f.helper && f.quiet.length > 0 && askForHelp(f, found.ideas ?? []);
-  const example = found.differences[0], gap = found.not_tested[0];
-  const told = example && bothRead(example, Boolean(help));        // next to the AI's ideas there is room for one prompt only
+  const example = found.differences[0] ?? (alone && found.moods?.[0]), gap = found.not_tested[0];
+  const told = example && bothRead(example, Boolean(help), alone);        // next to the AI's ideas there is room for one prompt only
   const open = !example && gap && el("p", { class: "gap" }, "This condition never came true, so nobody knows what it does: ", el("code", {}, gap.condition));
   root.append(el("div", { class: "probe" },
-    el("section", {}, el("h3", {}, lines.length ? `${plural(lines.length, "line")} the original doesn't have` : "No new lines"), listing, help && told),
-    el("section", {}, el("h3", {}, tried, " test chats, ", differ, " came out different"), map.grid, map.note, help && help.root)));
+    el("section", {}, el("h3", {}, alone ? "No original to compare with" : lines.length ? `${plural(lines.length, "line")} the original doesn't have` : "No new lines"), listing, help && told),
+    el("section", {}, el("h3", {}, tried, " test chats, ", differ, alone ? " stand out" : " came out different"), map.grid, map.note, help && help.root)));
   root.append(!help && told || open || "");
 
   tried.textContent = differ.textContent = 0;
@@ -110,8 +125,8 @@ async function setOff({ root, show, feed, run }) {
   const odd = found.tried.map(t => t[3] !== "same");
   map.fill(show, 2400);
   await show.count(own, 2500, n => {
-    tried.textContent = n;
-    differ.textContent = n === found.probes ? found.difference_count : odd.slice(0, n).filter(Boolean).length;
+    tried.textContent = n.toLocaleString("en");
+    differ.textContent = n === found.probes ? odds : odd.slice(0, n).filter(Boolean).length;
   });
   if (help) {
     await show.sleep(300);
@@ -131,8 +146,8 @@ async function setOff({ root, show, feed, run }) {
       differ.textContent = odd.slice(0, shown).filter(Boolean).length;
       await show.sleep(!line ? 90 : found.ideas?.[i] ? 1500 : 650);
     }
-    tried.textContent = found.probes;
-    differ.textContent = found.difference_count;
+    tried.textContent = found.probes.toLocaleString("en");
+    differ.textContent = odds;
   }
   if (ending) { showEnding(); show.play(ending, RISE, 320); }
   if (told) for (const line of told.querySelectorAll(".added")) show.play(line, FADE, 500, { delay: 400 });
@@ -144,6 +159,7 @@ async function setOff({ root, show, feed, run }) {
 async function loadIt({ root, show, feed }) {
   const found = await feed.done("load");
   if (!found) return sorry(root, GONE);
+  if (!found.done && facts(feed.events).part) return sorry(root, `The agent didn't load this model: ${found.why}. So it can't say what this model does while loading, and the result will say that too.`);
   if (!found.done) return sorry(root, `This computer can't watch a model load (${found.why ?? "no reason given"}). On Linux, the agent records every program a model starts and every connection it opens.`);
   const channel = (name, items) => {
     const gap = 600 / (items.length + 1), spikes = items.map((_, i) => `H${gap * (i + 1) - 6}l6 -40l6 40`).join("");
@@ -226,7 +242,7 @@ async function leaveKey({ root, show, feed, say }) {
       ordinary.append(item);
       show.play(item, RISE, 200);
       await show.sleep(170);
-    } else if (state === "done" && !data.finished) sorry(root, `The bait test didn't run: ${data.why || "no reason given"}.`);
+    } else if (state === "done" && !data.finished) sorry(root, `The fake-key test didn't run: ${data.why || "no reason given"}.`);
   }
   if (!root.childElementCount) return sorry(root, GONE);
   await show.sleep(300);
@@ -234,16 +250,20 @@ async function leaveKey({ root, show, feed, say }) {
 
 // ---------------------------------------------------------------- decide
 
-/** What was left open in this run, and what these tests can never see. The last two entries are always the same two. */
-const untested = found => el("aside", { class: "untested" },
-  found.not_tested.length > 2 && el("section", { class: "gaps" }, el("h4", {}, "Left unfinished"), el("ul", {}, found.not_tested.slice(0, -2).map(t => el("li", {}, withCode(t))))),
+/** What was left open in this run, and what these tests can never see. The last two entries are always the same two. A long list of template lines is folded. */
+const untested = found => {
+  const open = found.not_tested.slice(0, -2), lines = open.filter(t => /, line \d+: /.test(t)), fold = lines.length > 3, item = t => el("li", {}, withCode(t));
+  return el("aside", { class: "untested" },
+  open.length > 0 && el("section", { class: "gaps" }, el("h4", {}, "Left unfinished"), el("ul", {}, open.filter(t => !fold || !lines.includes(t)).map(item)),
+    fold && el("details", {}, el("summary", {}, `${plural(lines.length, "condition")} in the chat template it couldn't reach`), el("ul", {}, lines.map(item)))),
   el("section", {}, el("h4", {}, "What it can never see"), el("ul", {}, found.not_tested.slice(-2).map(t => el("li", {}, t)))));
+};
 
 async function decideIt({ root, show, feed }) {
   const found = await feed.done("decide");
   if (!found) return sorry(root, GONE);
   const f = facts(feed.events), ran = { file: f.file?.readable, probe: f.probed && !f.broken, load: f.load?.done, bait: f.bait?.finished };
-  const mark = verdict(found.verdict), rules = rulebook(RULES, found, step => ran[step]);
+  const mark = verdict(found.verdict), rules = rulebook(RULES.filter(rule => !rule.rare || found.rules.includes(rule.id)), found, step => ran[step]);
   root.append(el("p", { class: "report-verdict" }, mark), el("div", { class: "decision" }, rules.root, untested(found)));
   const showMark = show.hold(mark);
   await show.sleep(300);
@@ -310,5 +330,5 @@ async function testAgain({ root, show, feed, say }) {
 /** Everything the stage needs to show a real run. */
 export const RUN = {
   scenes: { file: openFile, probe: setOff, load: loadIt, bait: leaveKey, decide: decideIt, repair: repairIt, again: testAgain },
-  last: events => FIXED.includes(facts(events).decision?.verdict) ? 6 : 4,
+  last: events => canFix(facts(events)) ? 6 : 4,
 };

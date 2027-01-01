@@ -15,17 +15,18 @@ from pathlib import Path
 
 import ideas
 import room as rooms
-from huggingface import original_template
+from huggingface import CantTest, original_template
 from verdict import FINDINGS, decide, dicts, texts
 
 ASK_AT_MOST = 2            # times for ideas, in one test
 
 
-def test(room, model, original_file, heard, ask_ai=False):
+def test(room, model, original_file, heard, ask_ai=False, part=None, doubts=None):
     """One round: every test on one file, then the rules."""
     desk = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)                  # chats from an AI wait here until the room takes them
-    ideas_file = Path(desk.name) / "ideas.json"
-    options = [*(["--original", original_file] if original_file else []), *(["--ideas", ideas_file] if ask_ai else [])]
+    ideas_file, part_file = Path(desk.name) / "ideas.json", Path(desk.name) / "part.json"
+    if part: part_file.write_text(json.dumps(part), encoding="utf8")
+    options = [*(["--original", original_file] if original_file else []), *(["--ideas", ideas_file] if ask_ai else []), *(["--part", part_file] if part else [])]
     before, asked = {}, 0
 
     def listen(event):
@@ -50,20 +51,25 @@ def test(room, model, original_file, heard, ask_ai=False):
         print(f"test room: {e}", file=sys.stderr)
         report = {"file": {"readable": False, "error": "the test room sent back broken results"}}
     finally: desk.cleanup()
-    found = decide(report)
+    found = decide(report, **(doubts or {}))
     heard({"step": "decide", "state": "done", "data": found})
     return {**found, "report": report}
 
 
-def check_model(model, original_file, on_event=lambda event: None, out=None, room=None, keep=True):
+def check_model(model, original_file, on_event=lambda event: None, out=None, room=None, keep=True, part=None, doubts=None):
     """The whole loop. A repaired copy is only offered after it passes the same tests.
 
     Every event says when it happened (t, in seconds) and which round of tests it belongs to:
     round 1 is the file you brought, round 2 is the repaired copy. The copy is written next to
     the model, or in the folder `out`. Without an original there is nothing to repair it with, and
     with keep=False the copy stays in the test room and is gone with it.
+
+    `part` says that the file is only the two ends of a model too big for the room. Then, and for a chat template on
+    its own (.jinja), the template gets every test, but there is no file to repair. `doubts` is what the agent knows
+    about the original that the rules should know too.
     """
     model, original_file, room = Path(model), original_file and Path(original_file), room or rooms.pick()
+    whole = not part and model.suffix.lower() == ".gguf"
     started, events = time.time(), []
 
     def heard(event, round_=1):
@@ -76,16 +82,16 @@ def check_model(model, original_file, on_event=lambda event: None, out=None, roo
 
     try:
         tell_room("test", room.new())
-        first = test(room, model, original_file, heard, ask_ai=bool(original_file) and ideas.available())
+        first = test(room, model, original_file, heard, bool(original_file) and ideas.available(), part, doubts)
         result = {"model": model.name, "when": time.strftime("%Y-%m-%d %H:%M:%S %z"), "machine": room.where,
                   "first": first, "repair": None}
-        if first["verdict"] in FINDINGS and original_file:
+        if first["verdict"] in FINDINGS and original_file and whole:
             fixed = Path(out or model.parent) / f"REPAIRED-{model.name}"
             tell_room("fix", room.new())                   # nothing the first model did can touch the repaired copy
             heard({"step": "repair", "state": "start", "data": {}})
             room.run("repair.py", model, original_file, fixed)
             heard({"step": "repair", "state": "done", "data": {"file": fixed.name}})
-            second = test(room, fixed, original_file, lambda event: heard(event, 2))
+            second = test(room, fixed, original_file, lambda event: heard(event, 2), doubts=doubts)
             offered = second["verdict"] not in FINDINGS
             if offered and keep: room.fetch(fixed)
             if not offered: fixed.unlink(missing_ok=True)
@@ -122,7 +128,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         original, source = Path(a.original), {"original": Path(a.original).name}
         if not original.is_file():
-            text, commit = original_template(a.original)
+            try: text, commit = original_template(a.original)
+            except CantTest as e: sys.exit(str(e))
             original, source = Path(d) / "original.jinja", {"original": a.original, "commit": commit}
             original.write_text(text, encoding="utf8", newline="")
         result = {**check_model(a.model, original, show, keep=not a.no_copy), **source}

@@ -13,7 +13,7 @@ const STEPS = [
   { id: "decide", name: "Decide", can: "Fixed rules, not an AI", wait: 5600, does: "Goes through a fixed list of rules. The worst answer wins.", doing: "Going through the rules, one by one…" },
   { id: "fix", name: "Fix it", can: "Then tests the fix", does: "Puts the original template back and runs the test chats again.", doing: "Taking your lines out…" },
 ];
-const TEMPLATE_RULES = RULES.filter(rule => rule.needs === "probe" || rule.id === "gap");
+const TEMPLATE_RULES = RULES.filter(rule => (rule.needs === "probe" || rule.id === "gap") && !rule.rare);
 
 const and = new Intl.ListFormat("en-GB");
 const capital = text => text[0].toUpperCase() + text.slice(1);

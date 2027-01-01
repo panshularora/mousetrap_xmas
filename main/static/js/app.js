@@ -9,9 +9,9 @@ import { known, REPO } from "./repo.js";
 import { startRooms } from "./rooms.js";
 import { RUN } from "./scenes.js";
 import { showScore } from "./score.js";
-import { goLive, scrollToStage, Stage } from "./stage.js";
+import { goLive, order, scrollToStage, Stage } from "./stage.js";
 import { el, whenSeen } from "./motion.js";
-import { day, place as placeOf, ranOn, result, STEPS, tell, tone } from "./words.js";
+import { day, does, place as placeOf, ranOn, result, STEPS, tell, tone } from "./words.js";
 
 const $ = selector => document.querySelector(selector);
 const saved = {};
@@ -28,9 +28,9 @@ async function section(root, start) {
 async function startStage(root) {
   const [about, runs] = await Promise.all([get("/api/about"), get("/api/runs")]);
   const place = root.querySelector(".stage"), problem = root.querySelector(".live-problem");
-  const onFly = about.where === "sprite", stage = new Stage(place, { ...RUN, steps: STEPS, tell, result,
+  const onFly = about.where === "sprite", stage = new Stage(place, { ...RUN, steps: STEPS, tell, result, does,
     place: (step, events, run) => placeOf(step, events, run.live && onFly),
-    badge: run => run.live ? "Live. This is happening now." : `Recorded ${day(run.when)} ${ranOn(run)}. The real run took ${run.seconds} seconds.` });
+    badge: run => run.live ? "Live. This is happening now." : run.pasted ? `Somebody tested this exact file before, on ${day(run.when)}. The real run took ${run.seconds} seconds.` : `Recorded ${day(run.when)} ${ranOn(run)}. The real run took ${run.seconds} seconds.` });
   const live = root.querySelector(".live-button"), choices = root.querySelector(".choices"), show = () => scrollToStage(place, choices);
   startLog(root.querySelector(".log"), stage);
   const LIVE = { "rigged-demo": "rigged", "clean-official": "official" };
@@ -53,9 +53,30 @@ async function startStage(root) {
   live.addEventListener("click", async () => {
     live.disabled = true;
     problem.textContent = "";
-    try { await goLive(stage, LIVE[chosen], { ...await get(`/api/runs/${chosen}`), onFly }); show(); }
+    try { goLive(stage, await order(`/api/live/${LIVE[chosen]}`), { ...await get(`/api/runs/${chosen}`), onFly }); show(); }
     catch (error) { problem.textContent = error.message; }
     live.disabled = false;
+  });
+
+  // Any model from Hugging Face: a live run, or the saved one if somebody tested this exact file before.
+  const form = root.querySelector(".paste"), send = form.querySelector("button"), answer = form.querySelector(".paste-answer");
+  const say = (text, busy = false) => { answer.textContent = text; answer.classList.toggle("busy", busy); };
+  form.querySelectorAll("input, button").forEach(node => { node.disabled = !about.paste; });
+  if (!about.paste) say("This works on the live page on Fly.io, where there is a sealed room for strange models.", true);
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    send.disabled = true;
+    say("Looking it up on Hugging Face…", true);
+    try {
+      const found = await order("/api/paste", { link: form.link.value }), run = { ...found, pasted: true, onFly };
+      if (found.known) stage.open({ ...run, ...await get(`/api/pasted/${found.known}`) }); else goLive(stage, found, run);
+      say("");
+      chosen = null;
+      live.disabled = true;
+      choices.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", false));
+      scrollToStage(place);
+    } catch (error) { say(error.message); }
+    send.disabled = false;
   });
 
   // "Show me" buttons anywhere on the page jump to that step. Unless they name a run, it's the rigged one.

@@ -145,6 +145,71 @@ def test_live_runs_refuse_strangers_and_unknown_models(live):
     assert app.LIVE.thread is None
 
 
+# ---------------------------------------------------------------- any model from Hugging Face
+
+@pytest.fixture
+def paste(live, monkeypatch):
+    """The public page on Fly, with a stand-in for Hugging Face and for the test itself."""
+    model = {"repo": "a/b-GGUF", "commit": "c" * 40, "file": "b.gguf", "size": 5, "total": 5, "sha256": "f" * 64, "files": 1, "part": None}
+    looked = []
+    monkeypatch.setattr(app, "WHERE", "sprite")
+    monkeypatch.setattr(app, "pin", lambda link: looked.append(link["repo"]) or {**model, "repo": link["repo"]})
+    monkeypatch.setattr(app, "card", lambda repo: {})
+    monkeypatch.setattr(app, "find_original", lambda info: None)
+    monkeypatch.setattr(app, "test_file", lambda model, original, on_event, visitor: on_event({"t": 0, "step": "fetch", "state": "start", "data": {"visitor": visitor}}))
+    return lambda link, **headers: (client.post("/api/paste", json={"link": link}, headers={"fly-client-ip": "203.0.113.7", **headers}), looked)
+
+
+def test_a_visitor_can_paste_any_model(paste):
+    answer, looked = paste("https://huggingface.co/a/b-GGUF/blob/main/b.gguf")
+    assert answer.status_code == 200 and looked == ["a/b-GGUF"] and answer.json()["source"]["repo"] == "a/b-GGUF"
+    stream = client.get(f"/api/live/{answer.json()['id']}").text
+    assert '"visitor": true' in stream and 'data: {"error": null}' in stream
+
+
+@pytest.mark.parametrize("link, said", [
+    ("https://github.com/me/app", "GitHub repo"), ("https://example.com/a/b", "huggingface.co"), ("what?", "huggingface.co"), ("../../etc/passwd", "huggingface.co"),
+    ("https://huggingface.co/datasets/a/b", "huggingface.co"), ("http://localhost:8081/api/state", "huggingface.co"), ("https://huggingface.co.evil.test/a/b", "huggingface.co")])
+def test_only_the_name_of_a_model_gets_through(paste, link, said):
+    answer, looked = paste(link)
+    assert answer.status_code == 400 and said in answer.json()["detail"] and not looked
+
+
+def test_pasting_is_limited_and_only_works_from_the_page_on_fly(paste, monkeypatch):
+    assert paste("a/b-GGUF", **{"sec-fetch-site": "cross-site"})[0].status_code == 403
+    assert client.post("/api/paste", json={"link": "a/" + "b" * 500}).status_code == 422
+    for _ in range(store.PER_VISITOR):
+        assert paste("a/b-GGUF")[0].status_code == 200
+        app.LIVE.thread.join(5)
+    assert paste("a/b-GGUF")[0].status_code == 429
+    monkeypatch.setattr(app, "WHERE", "laptop")
+    assert paste("a/b-GGUF")[0].status_code == 409
+
+
+def test_a_model_that_cannot_be_tested_says_why(paste, monkeypatch):
+    def gone(*_, **__): raise app.CantTest("Hugging Face has no such model.")
+    monkeypatch.setattr(app, "test_file", gone)
+    run = paste("a/b-GGUF")[0].json()["id"]
+    assert "no such model" in client.get(f"/api/live/{run}").text
+    app.LIVE.thread.join(5)
+    monkeypatch.setattr(app, "find_original", gone)
+    assert paste("a/b-GGUF")[0].json()["detail"] == "Hugging Face has no such model."
+    monkeypatch.setattr(app, "pin", lambda link: {"why": "It is private."})
+    assert paste("a/b-GGUF")[0].json()["detail"] == "It is private." and not app.LOOKUP.locked()
+
+
+def test_a_file_tested_before_shows_that_run_but_never_one_of_the_owners(paste, monkeypatch):
+    result = {"id": "b" * 12, "model": "b.gguf", "events": [], "seconds": 3, "original": None, "source": {"repo": "a/b-GGUF"}, "first": {"secret": 1}}
+    for visitor in (False, True):
+        store.remember_test("b" * 12, "f" * 64, "tests", {**result, "visitor": visitor})
+        monkeypatch.setattr(app, "tested_before", lambda model, original: {**result, "visitor": visitor})
+        answer = paste("a/b-GGUF")[0].json()
+        assert (answer.get("known") == "b" * 12) is visitor and ("id" in answer) is not visitor
+        shown = client.get(f"/api/pasted/{'b' * 12}")
+        assert shown.status_code == (200 if visitor else 404) and "secret" not in shown.text
+        app.LIVE.thread.join(5)
+
+
 def test_live_runs_are_limited(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "FILE", tmp_path / "test.db")
     monkeypatch.setattr(store, "PER_DAY", store.PER_VISITOR + 1)
