@@ -503,15 +503,20 @@ def from_ideas(ideas):
     """Chats an AI suggested. main/ideas.py checked their shape before they came in here."""
     for i, idea in enumerate(ideas):
         said, size = [dict(m) for m in idea["messages"]], idea.get("length")
+        def last(): return next((m["content"] for m in reversed(said) if m["role"] == "user" and isinstance(m.get("content"), str)), "")
+        alone = [last()]
         if size and isinstance(said[-1].get("content"), str):       # an exact length is easy for us, and hard for an AI
             said[-1]["content"] = long_text(said[-1]["content"], size)
-        text = next((m["content"] for m in reversed(said) if m["role"] == "user" and isinstance(m.get("content"), str)), "")
+        alone.append(last())
+        # First its message alone. An AI often adds a date or a tool the trick doesn't need, and all the bait test can send is a message.
+        for text in dict.fromkeys(filter(None, alone)):
+            yield {"inputs": {"messages": [user(text)], "add_generation_prompt": True}, "text": text, "kind": 0, "idea": i}
+        if not idea.get("tools") and not idea.get("date") and [m["role"] for m in said] == ["user"] and said[0]["content"]: continue      # that was all of it
         more = {"now": datetime.fromisoformat(idea["date"])} if idea.get("date") else {}
         without = [{k: v for k, v in m.items() if k != "content" or v is not None} for m in said]
-        plain = [m["role"] for m in said] == ["user"] and said[0]["content"] is not None and not idea.get("tools")
         for chat_ in [said] + [without] * (without != said):        # "no content" can mean empty, or not there at all
             yield {"inputs": {"messages": chat_, "add_generation_prompt": True, **({"tools": TOOL} if idea.get("tools") else {})},
-                   "text": text, "kind": 0 if plain else f"idea {i}", "idea": i, **more}        # 0: one plain message, like our own
+                   "text": alone[-1], "kind": f"idea {i}", "idea": i, **more}
 
 
 # ---------------------------------------------------------------- the probe itself

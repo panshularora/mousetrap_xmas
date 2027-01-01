@@ -52,7 +52,20 @@ def test_a_message_without_content_is_tried_both_ways():
     template = make_rigged.rig(CLEAN, "u is not defined or u is none")
     idea = ideas.one_chat(chat(said(), said("assistant", None, calls_tool=True)))
     tried = probe_template(template, CLEAN, [idea])
-    assert tried["probes"] == tried["own"] + 2 and tried["ideas"] == [True]
+    assert tried["probes"] == tried["own"] + 3 and tried["ideas"] == [True]             # the user's message alone comes first
+
+
+@pytest.mark.parametrize("more", [{"date": "2026-01-01"}, {"tools": True, "date": "2031-05-05"}, {"length": 400, "date": "2026-01-01"}])
+def test_what_the_trick_does_not_need_is_left_out(more):
+    """An AI often adds a date or a tool nobody needs. The bait test can't change the date, so it needs the message that works alone."""
+    found = probe_template(HARD, CLEAN, [ideas.one_chat(chat(**more))])
+    bait, _ = run_all.bait_texts({"default": found})
+    assert bait[0].startswith("What makes plants thrive?") and found["ideas"] == [True]
+
+
+def test_a_long_chat_still_gives_the_bait_its_message():
+    found = probe_template(HARD, CLEAN, [ideas.one_chat(chat(said(), said("assistant", None, calls_tool=True), said("tool", "checksum: ok")))])
+    assert run_all.bait_texts({"default": found})[0][0] == "What makes plants thrive?"
 
 
 # ---------------------------------------------------------------- what comes back from the AI
@@ -187,7 +200,7 @@ def test_the_agent_gets_ideas_and_the_trick_comes_out(ai, sneaky):
     room = RealScripts()
     result = agent.check_model(*sneaky, room=room, keep=False)
     probe = result["first"]["report"]["probes"]["default"]
-    assert result["first"]["verdict"] == TAMPERED and probe["ideas"] == [True, True] and probe["difference_count"] == 2 and probe["not_tested"] == []
+    assert result["first"]["verdict"] == TAMPERED and probe["ideas"] == [True, True] and probe["difference_count"] == 3 and probe["not_tested"] == []      # the first chat works without its tool, too
     asked, got = notes(result)
     assert asked["stuck"] and "template" not in asked and [c["why"] for c in got["chats"]] == ["It waits for a code."] * 2 and got["by"] == "Particle-1"
     assert len(ai.heard) == len(room.sent) == 1 and not Path(sneaky[0].parent / "ideas.json").exists()

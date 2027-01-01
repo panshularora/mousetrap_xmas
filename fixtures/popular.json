@@ -1,0 +1,15 @@
+{
+ "when": "2027-01-01",
+ "repos": 150,
+ "compared_with_their_original": 97,
+ "nothing_to_compare": {
+  "no chat template in the file": 41,
+  "no original, or none with a chat template": 12
+ },
+ "verdicts": {
+  "Nothing found": 56,
+  "Changed": 26,
+  "Not fully tested": 12,
+  "Tampered": 3
+ }
+}
