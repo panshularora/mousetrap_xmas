@@ -76,7 +76,7 @@ export function dots(tried, open = null, own = tried.length) {
   const all = tried.map(([, , , outcome], i) => el("i", { class: `dot${outcome === "same" ? "" : " odd"}${i < own ? "" : " idea"}` }));
   const note = el("p", { class: "dots-note", "aria-live": "polite" }, "Pick a dot to see what it asked.");
   const differ = tried.filter(t => t[3] !== "same").length;
-  const grid = el("div", { class: "dots", tabindex: 0, role: "group",
+  const grid = el("div", { class: tried.length > 300 ? "dots many" : "dots", tabindex: 0, role: "group",
     "aria-label": `${plural(tried.length, "test chat")}, ${differ} different from the original. Use the arrow keys to read them.` }, all);
   let at = -1;
 

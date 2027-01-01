@@ -334,6 +334,8 @@ h1 { font-size: clamp(42px, 5.2vw, 72px); letter-spacing: -.035em; line-height: 
 .same-text { padding: 18px 20px; border-radius: var(--mid); background: var(--mist); }
 .dots { display: grid; grid-template-columns: repeat(auto-fill, 10px); gap: 4px; justify-content: start; }
 .dot { width: 10px; height: 10px; border-radius: 3px; background: #c3cfdf; }
+.dots.many { grid-template-columns: repeat(auto-fill, 8px); gap: 3px; }
+.many .dot { width: 8px; height: 8px; border-radius: 2px; }
 .dot.odd { background: var(--red); }
 .dot.picked { outline: 2px solid var(--ink); outline-offset: 1px; }
 .dots-note { min-height: 48px; margin-top: 12px; color: var(--slate); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
