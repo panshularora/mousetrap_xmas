@@ -158,7 +158,8 @@ def find_engines(files):
     found = {}
     for engine, (_, pattern) in ENGINES.items():
         for hit, _, place in find(files, pattern):
-            found.setdefault((engine, hit.group(1)), {"engine": engine, "version": hit.group(1), "at": []})["at"].append(place)
+            at = found.setdefault((engine, hit.group(1)), {"engine": engine, "version": hit.group(1), "at": []})["at"]
+            if place not in at: at.append(place)                     # a download link often names its version twice
     return list(found.values())
 
 

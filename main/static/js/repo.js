@@ -44,8 +44,9 @@ function tell(step, events) {
   if (!d) return {};
   switch (step) {
     case "read": return { sees: `${plural(d.read ?? list(d.files).length, d.read ? "file" : "setup file")}, read at one exact version of the repo.${d.cut ? " The repo is too big to read all of it." : ""}`, decides: d.connector ? "The agent never saw a GitHub key. Fly added it on the way out." : "This repo is public, so no key was needed to read it." };
-    case "find": return { sees: `${plural(d.models.length, "model")} and ${plural(d.engines.length, "engine version")}.${list(d.left).length ? ` And ${plural(d.left.length, "more model name")}.` : ""}`,
-      decides: !d.models.length ? "There is no model from Hugging Face to test in here." : list(d.left).length ? "It tests the first ones, and lists the others as not tested." : "Every one of these gets the whole test." };
+    case "find": return { sees: `${plural(d.models.length, "model")} and ${plural(d.engines.length, "engine version")}.${list(d.left).length ? ` And ${plural(d.left.length, "more model name")}.` : ""}${d.listed > 0 ? ` And ${plural(d.listed, "name")} that only ${d.listed === 1 ? "stands" : "stand"} in data files.` : ""}`,
+      decides: !d.models.length ? "There is no model from Hugging Face to test in here." : list(d.left).length ? "It tests the first ones, and lists the others as not tested."
+        : d.listed > 0 ? "It tests what this repo really runs, and leaves out names in data files." : "It tests every one of these." };
     case "test": return { sees: list(d.tested).map(m => `${short(m.repo)}: ${m.verdict}.`).join(" ") || "No models.",
       decides: known(events) ? `It tested ${d.tested.length === 1 ? "this exact file" : "these exact files"} before, so that still counts.${bad(d.tested) ? " It goes in the issue." : ""}`
         : bad(d.tested) ? `${plural(bad(d.tested), "model")} ${bad(d.tested) === 1 ? "needs" : "need"} a closer look. That goes in the issue.` : "Nothing to warn about here." };

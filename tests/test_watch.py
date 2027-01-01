@@ -126,6 +126,12 @@ def test_a_name_in_a_list_waits_for_what_the_repo_really_runs(monkeypatch):
 def test_simple_variables_are_followed(text, want): assert ("a/B-GGUF", want) in [(m["repo"], m["want"]) for m in watch.find_models({"x.sh": text})]
 
 
+def test_a_line_is_named_once():
+    """The link to a llama.cpp release has the version in it twice."""
+    setup = {"room.sh": 'LLAMA=b13368\ncurl -O "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-x64.tar.gz"'}
+    assert watch.find_engines(setup) == [{"engine": "llama.cpp", "version": "13368", "at": [{"file": "room.sh", "line": 2}]}]
+
+
 def test_a_variable_nobody_set_stays(): assert watch.filled_in("X=1\ncd $HOME/{x} ${Y} ${X}") == "X=1\ncd $HOME/{x} ${Y} 1"
 
 
